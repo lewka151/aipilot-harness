@@ -292,7 +292,7 @@ cd aipilot-harness/aipilot-plugin
 node scripts/test-orchestrator.mjs
 ```
 
-Должно пройти 47 тестов.
+Должно пройти 49 тестов.
 
 ## 7. Общий сервер истории (опционально)
 

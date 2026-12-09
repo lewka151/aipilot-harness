@@ -151,6 +151,10 @@ window.__ModuleLoader__.load({
       'detail.projectEmpty': 'Project library is not initialized.',
       'detail.runbook': 'Deterministic runbook',
       'detail.runbookEmpty': 'No runbook planned.',
+      'detail.depth': 'Depth and dynamic stages',
+      'detail.depthEmpty': 'Depth is not assessed yet.',
+      'detail.depthAuto': 'auto',
+      'detail.depthUser': 'user',
       'detail.result': 'Result',
       'detail.files': 'Changed files',
       'detail.checks': 'Checks',
@@ -190,6 +194,15 @@ window.__ModuleLoader__.load({
       'docs.title': 'Markdown files',
       'docs.button': '.md',
       'docs.open': 'Open Markdown files',
+      'memory.button': 'Memory',
+      'memory.title': 'Project memory',
+      'memory.open': 'Open project memory',
+      'memory.loading': 'Loading memory…',
+      'memory.empty': 'Project memory is not initialized.',
+      'memory.save': 'Save file',
+      'memory.saved': 'Saved',
+      'memory.error': 'Memory request failed',
+      'memory.init': 'Initialize memory',
       'docs.search': 'Search files',
       'docs.refresh': 'Refresh',
       'docs.empty': 'No Markdown files found.',
@@ -464,6 +477,10 @@ window.__ModuleLoader__.load({
       'detail.projectEmpty': 'Проектная библиотека не инициализирована.',
       'detail.runbook': 'Детерминированный runbook',
       'detail.runbookEmpty': 'Runbook ещё не создан.',
+      'detail.depth': 'Глубина и динамические стадии',
+      'detail.depthEmpty': 'Глубина ещё не оценена.',
+      'detail.depthAuto': 'авто',
+      'detail.depthUser': 'пользователь',
       'detail.result': 'Результат',
       'detail.files': 'Изменённые файлы',
       'detail.checks': 'Проверки',
@@ -503,6 +520,15 @@ window.__ModuleLoader__.load({
       'docs.title': 'Markdown-файлы',
       'docs.button': '.md',
       'docs.open': 'Открыть Markdown-файлы',
+      'memory.button': 'Память',
+      'memory.title': 'Память проекта',
+      'memory.open': 'Открыть память проекта',
+      'memory.loading': 'Загружаю память…',
+      'memory.empty': 'Память проекта не инициализирована.',
+      'memory.save': 'Сохранить файл',
+      'memory.saved': 'Сохранено',
+      'memory.error': 'Ошибка запроса памяти',
+      'memory.init': 'Инициализировать память',
       'docs.search': 'Поиск файлов',
       'docs.refresh': 'Обновить',
       'docs.empty': 'Markdown-файлы не найдены.',
@@ -671,6 +697,10 @@ window.__ModuleLoader__.load({
       '.dsh-aipilot-sidebar-btn:hover{border-color:var(--dsw-alias-border-secondary);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
       '.dsh-aipilot-sidebar-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
       '.dsh-aipilot-sidebar-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.dsh-aipilot-sidebar-icon{justify-content:center;width:30px;padding:0}',
+      '.dsh-aipilot-memory-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}',
+      '.dsh-aipilot-memory-editor{width:100%;min-height:320px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.5}',
+      '.dsh-aipilot-memory-actions{display:flex;justify-content:flex-end;margin-top:8px}',
       '.dsh-aipilot-history-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:12px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent);backdrop-filter:blur(3px);pointer-events:auto}',
       '.dsh-aipilot-native-dialog{padding:0;border:0;background:transparent;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:visible;color:var(--dsw-alias-label-primary)}',
       '.dsh-aipilot-native-dialog::backdrop{background:color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent);backdrop-filter:blur(3px)}',
@@ -1028,6 +1058,20 @@ window.__ModuleLoader__.load({
       h('g', { fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round' },
         h('rect', { x: 2.2, y: 2.2, width: 11.6, height: 11.6, rx: 1.6 }),
         h('path', { d: 'M4.8 6h6.4M4.8 8.4h6.4M4.8 10.8h4.2' })))
+    }
+
+    function AipilotMemoryGlyph() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 15,
+        height: 15,
+        'aria-hidden': true,
+        style: { flex: '0 0 auto', display: 'block' },
+      },
+      h('g', { fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('ellipse', { cx: 8, cy: 3.5, rx: 5.4, ry: 2 }),
+        h('path', { d: 'M2.6 3.5v9c0 1.1 2.4 2 5.4 2s5.4-.9 5.4-2v-9' }),
+        h('path', { d: 'M2.6 8c0 1.1 2.4 2 5.4 2s5.4-.9 5.4-2' })))
     }
 
     function AipilotPlanGlyph() {
@@ -1676,11 +1720,49 @@ window.__ModuleLoader__.load({
             total: number(runbookSource.total) || runbookSteps.length,
             steps: runbookSteps,
           }
+      const depthSource = record(source.depth)
+      const depthStages = []
+      for (const row of Array.isArray(depthSource.stages) ? depthSource.stages : []) {
+        const item = record(row)
+        const stageTitle = text(item.title)
+        if (stageTitle === '') continue
+        const steps = []
+        for (const stepRow of Array.isArray(item.steps) ? item.steps : []) {
+          const step = record(stepRow)
+          const stepTitle = text(step.title)
+          if (stepTitle === '') continue
+          steps.push({
+            index: number(step.index),
+            title: stepTitle,
+            detail: text(step.detail),
+            checks: Array.isArray(step.checks) ? step.checks.map(value => text(value)).filter(Boolean) : [],
+          })
+        }
+        depthStages.push({
+          index: number(item.index),
+          title: stageTitle,
+          goal: text(item.goal),
+          steps,
+        })
+      }
+      const depth = ['quick', 'standard', 'deep', 'epic'].includes(depthSource.level)
+        ? {
+            level: depthSource.level,
+            source: depthSource.source === 'user' ? 'user' : 'auto',
+            reason: text(depthSource.reason),
+            maxStages: number(depthSource.maxStages),
+            maxSteps: number(depthSource.maxSteps),
+            maxIterations: number(depthSource.maxIterations) || 1,
+            iteration: number(depthSource.iteration) || 1,
+            stages: depthStages,
+          }
+        : null
       const optionalNumber = (item) => (item === null || item === undefined ? null : number(item))
       return {
         steps: { plan, workflow },
         project,
         runbook,
+        depth,
         prompts: {
           assembled: text(promptsSource.assembled),
           modeRows,
@@ -2098,6 +2180,7 @@ window.__ModuleLoader__.load({
                 ? ''
                 : ' · runbook: ' + Math.min(Number(task.runbook.current) + 1, Number(task.runbook.total))
                   + '/' + task.runbook.total)
+            + (task.depth === null || task.depth === undefined ? '' : ' · depth: ' + task.depth.level)
             + (task.status === 'done' ? '' : ' · ' + t('current.stage') + ': ' + phaseIndex + '/' + phaseTotal)),
         task.runState === 'error' || task.runState === 'stopped'
           ? h('span', { className: 'dsh-aipilot-message-trace-error', role: 'alert' },
@@ -3288,13 +3371,12 @@ window.__ModuleLoader__.load({
     function AipilotSidebarHistory({ wide, t }) {
       return h('button', {
         type: 'button',
-        className: 'dsh-aipilot-sidebar-btn',
+        className: 'dsh-aipilot-sidebar-btn dsh-aipilot-sidebar-icon',
         title: t('history.title'),
         'aria-label': t('history.title'),
         onClick: () => window.dispatchEvent(new CustomEvent('aipilot:history-open')),
       },
-      h(AipilotHistoryGlyph),
-      wide ? h('span', { className: 'dsh-aipilot-sidebar-label' }, t('history.title')) : null)
+      h(AipilotHistoryGlyph))
     }
 
     /** Shared frame-wide dialog used by history and settings. */
@@ -3569,6 +3651,27 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'dsh-aipilot-detail-step-index' }, String(step.index).padStart(2, '0')),
                   h('span', null, step.title + ' · ' + step.status),
                   step.evidence === '' ? null : h('pre', { className: 'dsh-aipilot-preview' }, step.evidence)))))),
+        detail === null ? null : h('section', { className: 'dsh-aipilot-section' },
+          h('h3', null, t('detail.depth')),
+          detail.depth === null
+            ? h('p', { className: 'dsh-aipilot-empty' }, t('detail.depthEmpty'))
+            : h('div', null,
+                h('p', { className: 'dsh-aipilot-preview-line' },
+                  detail.depth.level + ' · ' + t(detail.depth.source === 'user' ? 'detail.depthUser' : 'detail.depthAuto')
+                    + ' · ' + detail.depth.iteration + '/' + detail.depth.maxIterations
+                    + ' · ' + detail.depth.stages.length + '/' + detail.depth.maxStages),
+                detail.depth.reason === '' ? null : h('p', { className: 'dsh-aipilot-preview-line' }, detail.depth.reason),
+                detail.depth.stages.length === 0
+                  ? null
+                  : detail.depth.stages.map(stage => h('div', { key: 'depth-' + stage.index },
+                      h('h4', null, stage.index + '. ' + stage.title),
+                      stage.goal === '' ? null : h('p', { className: 'dsh-aipilot-preview-line' }, stage.goal),
+                      h('ol', { className: 'dsh-aipilot-detail-steps' }, stage.steps.map(step => h('li', {
+                          key: 'depth-step-' + stage.index + '-' + step.index,
+                        },
+                        h('span', null, step.title),
+                        step.checks.length === 0 ? null : h('span', { className: 'dsh-aipilot-preview-line' },
+                          ' · ' + step.checks.join('; '))))))))),
         promptInfo === null ? null : h('section', { className: 'dsh-aipilot-section' },
           h('h3', null, t('detail.prompts')),
           h('details', { className: 'dsh-aipilot-detail-fold' },
@@ -3808,13 +3911,12 @@ window.__ModuleLoader__.load({
     function AipilotDigestButton({ wide, t }) {
       return h('button', {
         type: 'button',
-        className: 'dsh-aipilot-sidebar-btn',
+        className: 'dsh-aipilot-sidebar-btn dsh-aipilot-sidebar-icon',
         title: t('digest.open'),
         'aria-label': t('digest.open'),
         onClick: () => window.dispatchEvent(new CustomEvent('aipilot:digest-open')),
       },
-      h(AipilotDigestGlyph),
-      wide ? h('span', { className: 'dsh-aipilot-sidebar-label' }, t('digest.button')) : null)
+      h(AipilotDigestGlyph))
     }
 
     /** Small window listing every AI Pilot plan/report/question markdown file. */
@@ -3953,13 +4055,146 @@ window.__ModuleLoader__.load({
     function AipilotDocsButton({ wide, t }) {
       return h('button', {
         type: 'button',
-        className: 'dsh-aipilot-sidebar-btn',
+        className: 'dsh-aipilot-sidebar-btn dsh-aipilot-sidebar-icon',
         title: t('docs.open'),
         'aria-label': t('docs.open'),
         onClick: () => window.dispatchEvent(new CustomEvent('aipilot:docs-open')),
       },
-      h(AipilotDocsGlyph),
-      wide ? h('span', { className: 'dsh-aipilot-sidebar-label' }, t('docs.button')) : null)
+      h(AipilotDocsGlyph))
+    }
+
+    /** Sidebar entry: opens the editable project memory. */
+    function AipilotMemoryButton({ sessionId, t }) {
+      return h('button', {
+        type: 'button',
+        className: 'dsh-aipilot-sidebar-btn dsh-aipilot-sidebar-icon',
+        title: t('memory.open'),
+        'aria-label': t('memory.open'),
+        onClick: () => window.dispatchEvent(new CustomEvent('aipilot:memory-open', { detail: { sessionId } })),
+      },
+      h(AipilotMemoryGlyph))
+    }
+
+    function AipilotMemoryOverlay({ t }) {
+      const [openState, setOpenState] = React.useState({ open: false, sessionId: '' })
+      const [project, setProject] = React.useState(null)
+      const [selected, setSelected] = React.useState('')
+      const [draft, setDraft] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const [notice, setNotice] = React.useState('')
+
+      const load = React.useCallback(async (sessionId) => {
+        setBusy(true)
+        setError('')
+        setNotice('')
+        try {
+          const data = await requestApi('project.get', { sessionId, maxChars: 40000 })
+          const next = data?.project ?? null
+          setProject(next)
+          const first = next?.files?.[0]?.name ?? ''
+          setSelected(first)
+          setDraft(next?.files?.find(file => file.name === first)?.text ?? '')
+        } catch (loadError) {
+          setProject(null)
+          setError(reasonMessage(loadError))
+        } finally {
+          setBusy(false)
+        }
+      }, [])
+
+      React.useEffect(() => {
+        const onOpen = (event) => {
+          const sessionId = typeof event?.detail?.sessionId === 'string' ? event.detail.sessionId : ''
+          setOpenState({ open: true, sessionId })
+          if (sessionId !== '') load(sessionId)
+        }
+        window.addEventListener('aipilot:memory-open', onOpen)
+        return () => window.removeEventListener('aipilot:memory-open', onOpen)
+      }, [load])
+
+      if (!openState.open) return null
+      const files = project?.files ?? []
+      const selectFile = (name, text) => {
+        setSelected(name)
+        setDraft(text)
+        setNotice('')
+      }
+      const save = async () => {
+        if (selected === '') return
+        setBusy(true)
+        setError('')
+        setNotice('')
+        try {
+          const data = await requestApi('project.save', {
+            sessionId: openState.sessionId,
+            file: selected,
+            text: draft,
+            expectedVersion: project?.version,
+          })
+          setNotice(t('memory.saved') + ' · v' + (data?.version ?? '?'))
+          await load(openState.sessionId)
+        } catch (saveError) {
+          setError(reasonMessage(saveError))
+        } finally {
+          setBusy(false)
+        }
+      }
+      const initialize = async () => {
+        setBusy(true)
+        setError('')
+        try {
+          await requestApi('project.init', { sessionId: openState.sessionId })
+          await load(openState.sessionId)
+        } catch (initError) {
+          setError(reasonMessage(initError))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h(AipilotOverlayDialog, {
+        title: t('memory.title'),
+        icon: h(AipilotMemoryGlyph),
+        closeLabel: t('close.label'),
+        onClose: () => setOpenState({ open: false, sessionId: '' }),
+      }, h('div', { className: 'dsh-aipilot-history-stack' },
+        h('p', { className: 'dsh-aipilot-preview-line' },
+          'v' + (project?.version ?? 0) + ' · ' + (project?.totalChars ?? 0) + ' ' + t('detail.chars')),
+        busy ? h('p', { className: 'dsh-aipilot-empty' }, t('memory.loading')) : null,
+        error === '' ? null : h('p', { className: 'dsh-aipilot-error', role: 'alert' }, error),
+        notice === '' ? null : h('p', { className: 'dsh-aipilot-preview-line' }, notice),
+        project?.available === true
+          ? h('div', null,
+              h('div', { className: 'dsh-aipilot-memory-tabs' }, files.map(file => h('button', {
+                key: file.name,
+                type: 'button',
+                className: 'dsh-aipilot-btn',
+                'data-kind': selected === file.name ? 'primary' : undefined,
+                onClick: () => selectFile(file.name, file.text),
+              }, file.name))),
+              h('textarea', {
+                className: 'dsh-aipilot-input dsh-aipilot-memory-editor',
+                value: draft,
+                spellCheck: false,
+                onChange: event => setDraft(event.target.value),
+              }),
+              h('div', { className: 'dsh-aipilot-memory-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-aipilot-btn',
+                  'data-kind': 'primary',
+                  disabled: busy || selected === '',
+                  onClick: save,
+                }, t('memory.save'))))
+          : h('div', null,
+              h('p', { className: 'dsh-aipilot-empty' }, t('memory.empty')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-aipilot-btn',
+                disabled: busy || openState.sessionId === '',
+                onClick: initialize,
+              }, t('memory.init')))))
     }
 
     function AipilotDocsOverlay({ t }) {
@@ -4531,6 +4766,12 @@ window.__ModuleLoader__.load({
           order: 22,
           locale: NS,
         }, AipilotDigestButton))
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'aipilot-memory',
+          order: 23,
+          locale: NS,
+        }, AipilotMemoryButton))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'aipilot-history-overlay',
@@ -4549,6 +4790,12 @@ window.__ModuleLoader__.load({
           order: 82,
           locale: NS,
         }, AipilotDocsOverlay))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'aipilot-memory-overlay',
+          order: 83,
+          locale: NS,
+        }, AipilotMemoryOverlay))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'aipilot-task-detail-overlay',

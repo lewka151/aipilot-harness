@@ -44,7 +44,7 @@ The library is injected into the prompt **only in Project mode**, capped at
 
 After the plan is confirmed, create a runbook:
 
-1. `run.plan` — ordered steps with checks; at most 20.
+1. `run.plan` — ordered steps with checks; at most 48.
 2. `run.next` — return only the current step; the host rejects skipping.
 3. Do the work and run the checks.
 4. `run.complete` — close the current step; non-empty `evidence` is required.
@@ -53,6 +53,29 @@ After the plan is confirmed, create a runbook:
 `run.status` is read-only. A final `result` does not pass until the runbook is
 `done`. A copy is stored at `.aipilot/plans/<task>.runbook.json`, and progress is
 visible in the task card and Details window.
+
+### Depth and dynamic stages
+
+AI Pilot chooses depth:
+
+- `quick` — up to 1 stage, 3 steps, 1 iteration;
+- `standard` — up to 4 stages, 8 steps, 2 iterations;
+- `deep` — up to 8 stages, 16 steps, 3 iterations;
+- `epic` — up to 12 stages, 32 steps, 5 iterations.
+
+The model records it with `assess` and may supply a dynamic `blueprint`
+(stages → steps). If `assess` was not called, `plan` infers depth from the
+number of plan items. Users override it with
+`/aipilot depth quick|standard|deep|epic|auto`. Only a compact depth block
+(1 800 chars max) enters the prompt, so small tasks do not pay for a large
+plan. `run.plan` with `fromBlueprint:true` flattens stages into the runbook.
+
+### Memory window
+
+The database icon in the left sidebar opens **Project memory**: the four
+`.aipilot/project/` files are editable in a textarea with optimistic version
+checks. History, digest, `.md`, and memory sidebar entries are icon-only; labels
+are available as tooltips.
 
 ## Tasks and pipeline
 
@@ -512,7 +535,7 @@ active for retry.
 
 ## Projection and tool actions
 
-Projection: `version/stateVersion = 9`; `parseState` accepts 5, 6, 7, 8, and 9 for
+Projection: `version/stateVersion = 10`; `parseState` accepts 5, 6, 7, 8, 9, and 10 for
 soft migration; a missing `autoAll` migrates to `false`. `AI_PILOT_TOOL_ACTIONS` is the single schema/parser list; the
 dead `phase` action is removed (`progress.phase` still sets the phase). The
 `step` action opens the interactive step confirmation; `review` in agent mode

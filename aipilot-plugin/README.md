@@ -25,6 +25,10 @@ Windows, Linux, and macOS: [INSTALL.md](INSTALL.md) ·
 - **Deterministic runbook** for long tasks: `run.plan` → `run.next` →
   `run.complete` (evidence required) → `run.block`; a final result requires a
   completed runbook. Artifacts live at `.aipilot/plans/<task>.runbook.json`.
+- **Adaptive depth:** `assess` records quick/standard/deep/epic with stage,
+  step, and iteration limits; `depth` and `/aipilot depth` override it.
+- **Editable memory window:** four project files with optimistic versions; the
+  left sidebar entries are icon-only with hover tooltips.
 - Tasks are created automatically from user chat messages.
 - Plan → review → execute pipeline: layout auto-executes after approval, plan
   mode asks the user first.

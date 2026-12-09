@@ -3,6 +3,20 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.9.0
+
+- **Adaptive depth:** AI Pilot records `quick`, `standard`, `deep`, or `epic`
+  depth with stage/step/iteration limits; the plan-size fallback sets depth when
+  the model did not call `assess`. `/aipilot depth <level|auto>` overrides it.
+- **Dynamic blueprint:** `assess` stores task-specific stages and steps, shown
+  in the task card and Details. Fixed lifecycle gates remain; `run.plan` can
+  build a deterministic runbook from the blueprint.
+- **Memory UI:** a new editable **Memory** window for the four project files,
+  backed by `project.init/get/save` HTTP actions with optimistic versions.
+- **Icon-only sidebar:** history, digest, Markdown, and memory entries use icons
+  with hover tooltips; labels are no longer shown.
+- State schema v10 with migration from v5–v9; 49 tests.
+
 ## 1.8.0
 
 - New **Project** mode for long-running projects: project library with

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export const RUNBOOK_MAX_STEPS = 20
+export const RUNBOOK_MAX_STEPS = 48
 const MAX_TITLE = 160
 const MAX_DETAIL = 2000
 const MAX_EVIDENCE = 4000

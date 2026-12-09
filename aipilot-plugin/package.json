@@ -1,6 +1,6 @@
 {
   "name": "@local/aipilot",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -13,7 +13,7 @@
     "url": "https://github.com/lewka151/aipilot-harness/issues"
   },
   "scripts": {
-    "check": "node --check client.js && node --check index.js && node --check project-memory.js && node --check project-library.js && node --check runbook.js && node --check server.js",
+    "check": "node --check client.js && node --check index.js && node --check project-memory.js && node --check project-library.js && node --check runbook.js && node --check depth.js && node --check server.js",
     "test": "node scripts/test-orchestrator.mjs"
   },
   "description": "AI Pilot task modes for the DeepSeek Harness chat: language contract, instruction history, project semantic memory, shared history server, plan-review-execute pipeline, and final-result validation.",
@@ -33,6 +33,7 @@
     "project-memory.js",
     "project-library.js",
     "runbook.js",
+    "depth.js",
     "server.js",
     "cordis.patch.yml",
     "locale/*.json",

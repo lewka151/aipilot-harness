@@ -109,11 +109,33 @@ a final `result` requires `runbook.status = done`. The runbook is kept in the
 task projection (state schema 9) and mirrored to
 `.aipilot/plans/<task>.runbook.json` for audit.
 
+## 5.2. Depth, dynamic stages and memory UI
+
+The fixed lifecycle phases (11) and workflow gates stay unchanged. `depth` is a
+task-level decision:
+
+- `quick` — 1 stage / 3 steps / 1 iteration;
+- `standard` — 4 stages / 8 steps / 2 iterations;
+- `deep` — 8 stages / 16 steps / 3 iterations;
+- `epic` — 12 stages / 32 steps / 5 iterations.
+
+The model records it with `assess` (and optional `blueprint` stages → steps).
+If `assess` was not called, `plan` infers a fallback depth from the number of
+top-level plan items. A user override is `depth` or `/aipilot depth
+quick|standard|deep|epic|auto`. `depthPromptText` is capped at 1 800 chars and
+is the only depth context in the prompt; `run.plan` can flatten the blueprint
+with `fromBlueprint:true`.
+
+The Memory window edits `.aipilot/project/` through `project.get`/`project.save`
+HTTP actions (plus `project.init`). It uses the same optimistic version as the
+tool actions. All four left-sidebar AI Pilot entries (history, digest, Markdown,
+memory) are icon-only; the labels live in `title`/`aria-label` tooltips.
+
 ## 6. Инструменты и guard
 
 - `aipilot` tool: add/status/remove/off/list/design/artifact/progress/plan/
-  review/step/memory/report/result, `project.init/get/save`, and
-  `run.plan/next/complete/block/status`.
+  review/step/memory/report/result, `project.init/get/save`,
+  `run.plan/next/complete/block/status`, and `assess`/`depth`.
 - `review` (agent) и `step` вызывают `ctx.userQuestions.ask()` обычным вопросом
   (без intent): одно действие «Подтвердить» и поле ответа; введённый текст
   возвращается как `feedback`, решение — полем `gate` в tool result.
@@ -204,9 +226,9 @@ turnTail привязывает карточку к сообщению толь�
 
 ## 9. Долговечность
 
-Состояние — fold по session log. `stateVersion=9`, `parseState` принимает 5/6/7/8/9.
+Состояние — fold по session log. `stateVersion=10`, `parseState` принимает 5–10.
 view содержит task id/title/status/mode/stage/phase/phaseReached/steps/plan/
-planConfirmedAt/confirmedStep/runbook/gateIndex/gateTitle/gateState/gateAt/runState/
+planConfirmedAt/confirmedStep/runbook/depth/gateIndex/gateTitle/gateState/gateAt/runState/
 lastError/timestamps и `autoApprove`/`autoAll`. `sessionTitle.rename` даёт безымянной AI Pilot-сессии имя
 `AI Pilot: <task>`; существующее название не меняется. Неизменённые дефолтные
 промпты и workflow-шаги обновляются из `prompts/*.md` по хэшу старого тела;

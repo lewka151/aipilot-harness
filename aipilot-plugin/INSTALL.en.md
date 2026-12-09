@@ -296,7 +296,7 @@ cd aipilot-harness/aipilot-plugin
 node scripts/test-orchestrator.mjs
 ```
 
-All 47 tests should pass.
+All 49 tests should pass.
 
 ## 7. Shared history server (optional)
 

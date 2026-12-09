@@ -45,6 +45,16 @@ import {
   runbookView,
   writeRunbookFile,
 } from './runbook.js'
+import {
+  createDepth,
+  DEPTH_LEVELS,
+  depthPromptText,
+  depthView,
+  flattenBlueprint,
+  inferDepthFromPlan,
+  isDepthLevel,
+  normalizeBlueprint,
+} from './depth.js'
 
 const MODES = ['architecture', 'plan', 'review', 'layout', 'agent', 'project']
 const STATUSES = ['queued', 'active', 'blocked', 'done']
@@ -166,6 +176,7 @@ export const AI_PILOT_TOOL_ACTIONS = [
   'progress', 'plan', 'review', 'step', 'memory', 'report', 'result',
   'project.init', 'project.get', 'project.save',
   'run.plan', 'run.next', 'run.complete', 'run.block', 'run.status',
+  'assess', 'depth',
 ]
 
 function cleanTitle(value) {
@@ -2253,6 +2264,8 @@ function newTask(input) {
     planConfirmedAt: null,
     confirmedStep: 0,
     runbook: null,
+    depth: null,
+    blueprint: null,
     gateIndex: 0,
     gateTitle: '',
     gateState: '',
@@ -2400,6 +2413,14 @@ export function parseCommand(rawInput) {
   if (verb === 'reset') {
     return { ok: true, action: { kind: 'reset' } }
   }
+  if (verb === 'depth' || verb === 'scale') {
+    const raw = (rest[0] ?? '').trim().toLowerCase()
+    if (raw === 'auto' || raw === '') {
+      return { ok: true, action: { kind: 'depth', level: null, reason: 'user reset to auto' } }
+    }
+    if (!isDepthLevel(raw)) return { ok: false, error: `depth must be one of ${DEPTH_LEVELS.join(', ')} or auto` }
+    return { ok: true, action: { kind: 'depth', level: raw, reason: 'user override' } }
+  }
   if (verb === 'list' || verb === 'state') {
     return { ok: true, action: { kind: 'list' } }
   }
@@ -2460,17 +2481,48 @@ export function parseToolArgs(args) {
       },
     }
   }
-  if (action === 'run.plan' || action === 'run_plan') {
-    if (!Array.isArray(args.steps) || args.steps.length === 0) {
-      return { ok: false, error: 'steps is required for run.plan' }
+  if (action === 'assess' || action === 'depth_assess') {
+    const level = String(args.scale ?? args.depth ?? '').trim().toLowerCase()
+    if (!isDepthLevel(level)) return { ok: false, error: `scale must be one of ${DEPTH_LEVELS.join(', ')}` }
+    return {
+      ok: true,
+      action: {
+        kind: 'assess',
+        level,
+        reason: typeof args.reason === 'string' ? args.reason.trim().slice(0, 600) : '',
+        stages: Array.isArray(args.blueprint) ? args.blueprint : [],
+      },
     }
-    if (args.steps.length > 20) return { ok: false, error: 'run.plan allows at most 20 steps' }
+  }
+  if (action === 'depth' || action === 'set_depth') {
+    const raw = String(args.scale ?? args.depth ?? args.level ?? '').trim().toLowerCase()
+    if (raw === 'auto' || raw === '') {
+      return { ok: true, action: { kind: 'depth', level: null, reason: 'user reset to auto' } }
+    }
+    if (!isDepthLevel(raw)) return { ok: false, error: `depth must be one of ${DEPTH_LEVELS.join(', ')} or auto` }
+    return {
+      ok: true,
+      action: {
+        kind: 'depth',
+        level: raw,
+        reason: typeof args.reason === 'string' ? args.reason.trim().slice(0, 600) : 'user override',
+      },
+    }
+  }
+  if (action === 'run.plan' || action === 'run_plan') {
+    const fromBlueprint = args.fromBlueprint === true
+    if ((!Array.isArray(args.steps) || args.steps.length === 0) && !fromBlueprint) {
+      return { ok: false, error: 'steps is required for run.plan (or set fromBlueprint:true)' }
+    }
+    const steps = Array.isArray(args.steps) ? args.steps : []
+    if (steps.length > 48) return { ok: false, error: 'run.plan allows at most 48 steps' }
     return {
       ok: true,
       action: {
         kind: 'run.plan',
         title: cleanTitle(args.runTitle ?? args.title ?? 'Runbook'),
-        steps: args.steps,
+        steps,
+        fromBlueprint,
         replace: args.replace === true,
       },
     }
@@ -2786,12 +2838,17 @@ export function reduce(state, action) {
         ? 'awaiting-approval'
         : state.mode === 'agent' || state.mode === 'layout' || state.mode === 'project' ? 'review' : 'planning'
       const planTotal = typeof action.text === 'string' ? countPlanLines(action.text) : 0
+      const task = state.tasks.find(item => item.id === state.activeTaskId)
+      const depth = task?.depth ?? (typeof action.text === 'string'
+        ? createDepth(inferDepthFromPlan(action.text), 'auto', 'inferred from plan size')
+        : null)
       return withTask(state, state.activeTaskId, {
         stage,
         phase: 'plan-review',
         phaseIndex: 3,
         phaseTotal: PHASES.length,
         ...(planTotal > 0 ? { planTotal } : {}),
+        ...(depth === null ? {} : { depth }),
         planConfirmedAt: null,
         confirmedStep: 0,
         gateIndex: 0,
@@ -2969,13 +3026,40 @@ export function reduce(state, action) {
       }
       return withTask(state, state.activeTaskId, patch)
     }
-    case 'run.plan': {
+    case 'assess': {
       if (state.activeTaskId === null) return state
+      const task = state.tasks.find(item => item.id === state.activeTaskId)
+      if (task === undefined) return state
+      try {
+        const depth = createDepth(action.level, 'auto', action.reason, task.depth)
+        const blueprint = normalizeBlueprint(action.stages, depth)
+        return withTask(state, state.activeTaskId, { depth, blueprint })
+      } catch {
+        return state
+      }
+    }
+    case 'depth': {
+      if (state.activeTaskId === null) return state
+      const task = state.tasks.find(item => item.id === state.activeTaskId)
+      if (task === undefined) return state
+      if (action.level === null || action.level === undefined) {
+        return withTask(state, state.activeTaskId, { depth: null, blueprint: null })
+      }
+      try {
+        const depth = createDepth(action.level, 'user', action.reason, task.depth)
+        return withTask(state, state.activeTaskId, { depth, blueprint: task.blueprint ?? null })
+      } catch {
+        return state
+      }
+    }
+    case 'run.plan': {
       const task = state.tasks.find(item => item.id === state.activeTaskId)
       if (task === undefined || task.planConfirmedAt === null || task.planConfirmedAt === undefined) return state
       if (task.runbook !== null && task.runbook !== undefined && action.replace !== true) return state
       try {
-        return withTask(state, state.activeTaskId, { runbook: createRunbook(action.title, action.steps) })
+        const steps = action.fromBlueprint === true ? flattenBlueprint(task.blueprint) : action.steps
+        if (!Array.isArray(steps) || steps.length === 0) return state
+        return withTask(state, state.activeTaskId, { runbook: createRunbook(action.title, steps) })
       } catch {
         return state
       }
@@ -3047,6 +3131,15 @@ function viewOf(state) {
         planConfirmedAt: task.planConfirmedAt ?? null,
         confirmedStep: Number(task.confirmedStep) || 0,
         runbook: runbookView(task.runbook),
+        depth: task.depth === null || task.depth === undefined
+          ? null
+          : {
+              level: task.depth.level,
+              source: task.depth.source === 'user' ? 'user' : 'auto',
+              iteration: Number(task.depth.iteration) || 1,
+              maxIterations: Number(task.depth.maxIterations) || 1,
+              stageCount: Array.isArray(task.blueprint?.stages) ? task.blueprint.stages.length : 0,
+            },
         gateIndex: Number(task.gateIndex) || 0,
         gateTitle: task.gateTitle ?? '',
         gateState: task.gateState ?? '',
@@ -3071,10 +3164,10 @@ function viewOf(state) {
 
 function parseState(value) {
   if (!isRecord(value)) throw new Error('AI Pilot state must be an object')
-  if (value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8 && value.version !== 9) {
+  if (value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8 && value.version !== 9 && value.version !== 10) {
     throw new Error('unsupported AI Pilot state version')
   }
-  value = { ...value, version: 9, autoAll: value.autoAll === true }
+  value = { ...value, version: 10, autoAll: value.autoAll === true }
   if (typeof value.active !== 'boolean') throw new Error('AI Pilot state.active must be boolean')
   if (typeof value.autoApprove !== 'boolean') throw new Error('AI Pilot state.autoApprove must be boolean')
   if (typeof value.autoAll !== 'boolean') throw new Error('AI Pilot state.autoAll must be boolean')
@@ -3153,7 +3246,7 @@ function toolResultGate(message) {
 /** Pure projection unit shared by the prompt section and the Client view. */
 export const aipilotProjection = {
   key: 'aipilot',
-  stateVersion: 9,
+  stateVersion: 10,
   stateSchema,
   init: emptyState,
   apply: (state, event) => {
@@ -3195,6 +3288,16 @@ export const aipilotProjection = {
       state = {
         ...state,
         tasks: state.tasks.map(task => task.runbook === undefined ? { ...task, runbook: null } : task),
+      }
+    }
+    if (state.tasks.some(task => task.depth === undefined || task.blueprint === undefined)) {
+      state = {
+        ...state,
+        tasks: state.tasks.map(task => ({
+          ...task,
+          depth: task.depth ?? null,
+          blueprint: task.blueprint ?? null,
+        })),
       }
     }
     if (event.type === 'session/end-seed' && event.data?.inherited === true) {
@@ -3620,6 +3723,7 @@ export function promptText(state, context = {}) {
   const recalledText = context.recalledText ?? ''
   const projectText = context.projectText ?? ''
   const runbookText = context.runbookText ?? ''
+  const depthText = context.depthText ?? ''
   const instructionRef = context.instructionRef
   const language = context.language === 'en' ? 'en' : 'ru'
   const refLine = instructionRef?.promptId === null || instructionRef?.promptId === undefined
@@ -3711,6 +3815,7 @@ export function promptText(state, context = {}) {
     ...(recalledText === '' ? [] : ['', '### Recalled project memory', recalledText]),
     ...(projectText === '' ? [] : ['', '### Project library', projectText]),
     ...(runbookText === '' ? [] : ['', runbookText]),
+    ...(depthText === '' ? [] : ['', depthText]),
     ...(finalSection.length === 0 ? [] : ['', ...finalSection]),
     '',
     '### Board',
@@ -3720,6 +3825,8 @@ export function promptText(state, context = {}) {
     'Keep the board current with the `aipilot` tool (status updates, new tasks). '
       + 'Tasks are normally created automatically from user chat messages. '
       + 'Before execution, create a plan and save it with the `aipilot` tool action "plan". '
+      + 'At intake choose the lightest sufficient depth (quick/standard/deep/epic); for multi-stage work call "assess" '
+      + 'with dynamic stages, and use "depth" only for a user override. Do not inflate small tasks. '
       + 'In agent mode the plan and every plan step require the user\'s interactive confirmation '
       + '(actions "review" and "step") before project changes; the plan card still shows in auto mode. '
       + 'Force mode ("!") skips every card and question. '
@@ -4523,6 +4630,8 @@ export function buildTaskDetail(input) {
   const project = cwd === undefined || cwd === '' ? { available: false, version: 0, updatedAt: '', files: [], totalChars: 0 } : projectDetail(cwd)
   const projectText = mode === 'project' && cwd !== undefined && cwd !== '' ? projectPromptText(cwd, 3000) : ''
   const runbookText = task.runbook === null || task.runbook === undefined ? '' : runbookPromptText(task.runbook, 1200)
+  const depth = depthView(task.depth, task.blueprint)
+  const depthText = depth === null ? '' : depthPromptText(task.depth, task.blueprint, 1800)
   let recalled = { text: '' }
   if (cwd !== undefined && cwd !== '') {
     try {
@@ -4545,6 +4654,7 @@ export function buildTaskDetail(input) {
     recalledText: recalled.text,
     projectText,
     runbookText,
+    depthText,
     instructionRef,
     language,
     tokenBudget: settings.maxPromptTokens,
@@ -4597,6 +4707,7 @@ export function buildTaskDetail(input) {
     steps: { plan, workflow },
     project,
     runbook: runbookView(task.runbook),
+    depth,
     prompts: {
       assembled,
       base: String(prompts.base ?? ''),
@@ -4890,6 +5001,54 @@ function handleAipilotApi(db, req, res, options = {}) {
         sendJson(res, 200, { ok: true, report })
         return
       }
+      if (action === 'project.init') {
+        if (sessionId === '') throw new Error('sessionId is required')
+        const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
+        if (session === undefined) throw new Error('the session is not live; open it again to initialize project memory')
+        const cwd = session.header?.cwd
+        if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
+        sendJson(res, 200, { ok: true, project: initProjectLibrary(cwd) })
+        return
+      }
+      if (action === 'project.get') {
+        if (sessionId === '') throw new Error('sessionId is required')
+        const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
+        if (session === undefined) throw new Error('the session is not live; open it again to inspect project memory')
+        const cwd = session.header?.cwd
+        if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
+        const library = readProjectLibrary(cwd, {
+          file: typeof input.file === 'string' ? input.file : '',
+          maxChars: Number.isFinite(Number(input.maxChars)) ? Number(input.maxChars) : 40000,
+        })
+        sendJson(res, 200, {
+          ok: true,
+          project: {
+            available: library.available,
+            version: library.version,
+            updatedAt: library.updatedAt,
+            files: library.files.map(file => ({ name: file.name, text: file.text, chars: file.chars })),
+            totalChars: library.files.reduce((sum, file) => sum + file.chars, 0),
+            text: library.text,
+            truncated: library.truncated,
+          },
+        })
+        return
+      }
+      if (action === 'project.save') {
+        if (sessionId === '') throw new Error('sessionId is required')
+        const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
+        if (session === undefined) throw new Error('the session is not live; open it again to save project memory')
+        const cwd = session.header?.cwd
+        if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
+        const saved = saveProjectFile(
+          cwd,
+          String(input.file ?? ''),
+          String(input.text ?? ''),
+          input.expectedVersion === undefined ? undefined : Number(input.expectedVersion),
+        )
+        sendJson(res, 200, { ok: true, version: saved.version, file: saved.file, chars: saved.chars })
+        return
+      }
       if (action === 'task.detail.get') {
         if (sessionId === '' || taskId === '') throw new Error('sessionId and taskId are required')
         const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
@@ -5031,6 +5190,9 @@ export async function apply(ctx) {
         const runbookText = task?.runbook === null || task?.runbook === undefined
           ? ''
           : runbookPromptText(task.runbook, 1200)
+        const depthText = task?.depth === null || task?.depth === undefined
+          ? ''
+          : depthPromptText(task.depth, task.blueprint, 1800)
         return promptText(state, {
           base: promptTextValue(db, 'base', prompts.base),
           modeText: modePromptText(db, state.mode),
@@ -5040,6 +5202,7 @@ export async function apply(ctx) {
           recalledText: recalled.text,
           projectText,
           runbookText,
+          depthText,
           instructionRef: currentInstructionRef(db, state.mode),
           language,
           tokenBudget: settings.maxPromptTokens,
@@ -5075,6 +5238,7 @@ export async function apply(ctx) {
       + '(.aipilot/project: definition, architecture, stage plan, operation memory). '
       + '"run.plan"/"run.next"/"run.complete"/"run.block"/"run.status" drive the deterministic '
       + 'long-task runbook (one current step, evidence required). '
+      + '"assess" records task depth and dynamic stages; "depth" applies a user override. '
       + 'The user controls modes, starting tasks, and auto-approve.',
     parameters: {
       type: 'object',
@@ -5141,9 +5305,44 @@ export async function apply(ctx) {
             required: ['title'],
             additionalProperties: false,
           },
-          description: 'Ordered runbook steps for run.plan (max 20).',
+          description: 'Ordered runbook steps for run.plan (max 48).',
         },
         replace: { type: 'boolean', description: 'Replace an existing runbook in run.plan.' },
+        fromBlueprint: {
+          type: 'boolean',
+          description: 'Build run.plan steps from the assessed dynamic blueprint.',
+        },
+        scale: {
+          type: 'string',
+          enum: DEPTH_LEVELS,
+          description: 'Depth level for assess (or depth).',
+        },
+        blueprint: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              goal: { type: 'string' },
+              steps: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    detail: { type: 'string' },
+                    checks: { type: 'array', items: { type: 'string' } },
+                  },
+                  required: ['title'],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ['title'],
+            additionalProperties: false,
+          },
+          description: 'Dynamic stages for assess (max depends on depth).',
+        },
         runStep: { type: 'number', description: '1-based current runbook step for run.complete.' },
         evidence: { type: 'string', description: 'Concrete evidence for run.complete.' },
         reason: { type: 'string', description: 'Blocker reason for run.block.' },
@@ -5189,6 +5388,26 @@ export async function apply(ctx) {
       if (!before.active) throw new Error('AI Pilot is off; ask the user to choose a mode first')
       const active = activeTask(before)
       if (parsed.action.kind === 'list') return { summary: toolSummary(parsed.action, before) }
+
+      if (parsed.action.kind === 'assess' || parsed.action.kind === 'depth') {
+        if (active === undefined) throw new Error('there is no active task for depth assessment')
+        if (parsed.action.kind === 'depth' && (parsed.action.level === null || parsed.action.level === undefined)) {
+          return { summary: `Depth reset to auto for ${active.id}; the next plan will infer it from task size.` }
+        }
+        const depth = createDepth(parsed.action.level, parsed.action.kind === 'depth' ? 'user' : 'auto', parsed.action.reason, null)
+        if (parsed.action.kind === 'assess') {
+          if (parsed.action.stages.length > depth.maxStages) {
+            throw new Error(`assess allows at most ${depth.maxStages} stages for ${depth.level}`)
+          }
+          const blueprint = normalizeBlueprint(parsed.action.stages, depth)
+          const stageCount = blueprint?.stages.length ?? 0
+          return {
+            summary: `Depth recorded: ${depth.level} (${depth.maxStages} stages, ${depth.maxSteps} steps, `
+              + `up to ${depth.maxIterations} iterations); dynamic stages: ${stageCount}.`,
+          }
+        }
+        return { summary: `Depth set to ${depth.level} by user (${depth.maxStages} stages, ${depth.maxSteps} steps).` }
+      }
 
       if (parsed.action.kind.startsWith('project.')) {
         if (active === undefined) throw new Error('there is no active task for project memory')
@@ -5250,7 +5469,15 @@ export async function apply(ctx) {
           if (active.runbook !== null && active.runbook !== undefined && parsed.action.replace !== true) {
             throw new Error('a runbook already exists; pass replace:true only after an approved replan')
           }
-          const runbook = createRunbook(parsed.action.title, parsed.action.steps)
+          const steps = parsed.action.fromBlueprint === true
+            ? flattenBlueprint(active.blueprint)
+            : parsed.action.steps
+          if (!Array.isArray(steps) || steps.length === 0) {
+            throw new Error(parsed.action.fromBlueprint === true
+              ? 'the blueprint has no steps; call assess with stages/steps first'
+              : 'run.plan needs at least one step')
+          }
+          const runbook = createRunbook(parsed.action.title, steps)
           const path = writeRunbookFile(cwd, active.id, runbook)
           return {
             summary: `Runbook planned for ${active.id}: ${runbook.steps.length} steps; saved at ${path}. `

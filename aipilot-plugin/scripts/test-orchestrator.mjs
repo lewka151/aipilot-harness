@@ -61,6 +61,13 @@ import {
   runbookPromptText,
   runbookView,
 } from '../runbook.js'
+import {
+  createDepth,
+  depthPromptText,
+  flattenBlueprint,
+  inferDepthFromPlan,
+  normalizeBlueprint,
+} from '../depth.js'
 
 const tmpRoot = join(process.cwd(), '.aipilot-test-tmp')
 rmSync(tmpRoot, { recursive: true, force: true })
@@ -112,9 +119,9 @@ try {
     assert.equal(parseCommand('auto-all on').action.enabled, true)
 
     const migrated = aipilotProjection.stateSchema.parse({ ...state, version: 7, autoAll: undefined })
-    assert.equal(migrated.version, 9)
+    assert.equal(migrated.version, 10)
     assert.equal(migrated.autoAll, false)
-    assert.equal(aipilotProjection.stateVersion, 9)
+    assert.equal(aipilotProjection.stateVersion, 10)
   })
 
   await test('phase start/plan/review/progress/done', () => {
@@ -187,7 +194,7 @@ try {
     }]
     state.activeTaskId = 't1'
     const parsed = aipilotProjection.stateSchema.parse({ ...state, version: 5 })
-    assert.equal(parsed.version, 9)
+    assert.equal(parsed.version, 10)
     assert.equal(parsed.autoAll, false)
     assert.equal(parsed.tasks[0].runbook ?? null, null)
     const migrated = aipilotProjection.apply(parsed, { type: 'noop', time: 1 })
@@ -249,6 +256,8 @@ try {
       'run.complete': { runStep: 1, evidence: 'test passed' },
       'run.block': { reason: 'blocked' },
       'run.status': {},
+      assess: { scale: 'standard', blueprint: [{ title: 'Discovery' }] },
+      depth: { scale: 'deep' },
     }
     for (const action of AI_PILOT_TOOL_ACTIONS) {
       assert.ok(argsByAction[action] !== undefined, `missing args for ${action}`)
@@ -1433,7 +1442,7 @@ Turn the request and findings into an executable plan.
     assert.doesNotMatch(withoutProject, /### Project library/)
   })
 
-  await test('runbook enforces order, evidence, and state v9', () => {
+  await test('runbook enforces order, evidence, and state v10', () => {
     const runbook = createRunbook('release', [
       { title: 'inspect', checks: ['git status'] },
       { title: 'implement', checks: ['tests'] },
@@ -1464,8 +1473,8 @@ Turn the request and findings into an executable plan.
     state = reduce(state, { kind: 'start', id: 't1' })
     state = reduce(state, { kind: 'plan', text: '1. one\n2. two' })
     state = reduce(state, { kind: 'review', approved: true })
-    assert.equal(aipilotProjection.stateVersion, 9)
-    assert.equal(aipilotProjection.stateSchema.parse({ ...state, version: 8 }).version, 9)
+    assert.equal(aipilotProjection.stateVersion, 10)
+    assert.equal(aipilotProjection.stateSchema.parse({ ...state, version: 9 }).version, 10)
     state = reduce(state, {
       kind: 'run.plan',
       title: 'execution',
@@ -1479,6 +1488,77 @@ Turn the request and findings into an executable plan.
     state = reduce(state, { kind: 'run.complete', index: 1, evidence: 'done 2', checks: ['test'] })
     assert.equal(state.tasks[0].runbook.status, 'done')
     assert.equal(aipilotProjection.wire.view(state).tasks[0].runbook.status, 'done')
+  })
+
+  await test('depth assessment and dynamic blueprint are bounded', () => {
+    assert.equal(inferDepthFromPlan('1. one\n2. two'), 'quick')
+    assert.equal(inferDepthFromPlan(Array.from({ length: 10 }, (_, i) => `${i + 1}. step`).join('\n')), 'deep')
+    assert.equal(inferDepthFromPlan(Array.from({ length: 20 }, (_, i) => `${i + 1}. step`).join('\n')), 'epic')
+
+    const first = createDepth('deep', 'auto', 'multi-stage app')
+    assert.equal(first.maxStages, 8)
+    assert.equal(first.maxSteps, 16)
+    assert.equal(first.iteration, 1)
+    const second = createDepth('deep', 'auto', 'refined', first)
+    assert.equal(second.iteration, 2)
+
+    const blueprint = normalizeBlueprint([
+      { title: 'Architecture', goal: 'choose stack', steps: [{ title: 'compare', checks: ['doc'] }] },
+      { title: 'Build', goal: 'implement', steps: ['backend', 'ui'] },
+    ], first)
+    assert.equal(blueprint.stages.length, 2)
+    assert.equal(blueprint.stages[0].steps[0].checks[0], 'doc')
+    assert.equal(blueprint.stages[1].steps.length, 2)
+    assert.equal(flattenBlueprint(blueprint).length, 3)
+    assert.equal(flattenBlueprint(blueprint)[0].title, 'Architecture: compare')
+    assert.match(depthPromptText(first, blueprint, 1800), /Architecture/)
+    assert.ok(depthPromptText(first, blueprint, 180).length <= 180)
+    assert.equal(parseToolArgs({ action: 'run.plan', fromBlueprint: true }).ok, true)
+    assert.equal(parseToolArgs({ action: 'run.plan' }).ok, false)
+
+    const parsed = parseToolArgs({
+      action: 'assess',
+      scale: 'deep',
+      blueprint: [{ title: 'Architecture', steps: [{ title: 'choose stack' }] }],
+    })
+    assert.equal(parsed.ok, true)
+    assert.equal(parsed.action.kind, 'assess')
+    assert.equal(parsed.action.stages.length, 1)
+    assert.equal(parseToolArgs({ action: 'depth', scale: 'epic' }).action.level, 'epic')
+    assert.equal(parseToolArgs({ action: 'depth', scale: 'auto' }).action.level, null)
+
+    let state = aipilotProjection.init()
+    state = reduce(state, { kind: 'mode', mode: 'agent' })
+    state = reduce(state, { kind: 'add', title: 'small' })
+    state = reduce(state, { kind: 'start', id: 't1' })
+    state = reduce(state, { kind: 'plan', text: '1. one\n2. two' })
+    assert.equal(state.tasks[0].depth.level, 'quick')
+    state = reduce(state, {
+      kind: 'assess',
+      level: 'deep',
+      reason: 'whole app',
+      stages: [{ title: 'Architecture', goal: 'choose', steps: [{ title: 'compare' }] }],
+    })
+    assert.equal(state.tasks[0].depth.level, 'deep')
+    assert.equal(state.tasks[0].blueprint.stages.length, 1)
+    state = reduce(state, { kind: 'depth', level: 'epic', reason: 'user override' })
+    assert.equal(state.tasks[0].depth.level, 'epic')
+    assert.equal(state.tasks[0].depth.source, 'user')
+    state = reduce(state, { kind: 'depth', level: null })
+    assert.equal(state.tasks[0].depth, null)
+  })
+
+  await test('memory overlay and icon-only sidebar are wired', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(client, /AipilotMemoryButton/)
+    assert.match(client, /AipilotMemoryOverlay/)
+    assert.match(client, /aipilot-memory/)
+    assert.match(client, /dsh-aipilot-sidebar-icon/)
+    assert.match(client, /requestApi\('project\.get'/)
+    assert.match(client, /requestApi\('project\.save'/)
+    assert.match(client, /detail\.depth/)
+    assert.match(client, /dsh-aipilot-memory-editor/)
+    assert.match(client, /aipilot:memory-open/)
   })
 
   await test('server security hardening and package metadata', () => {
