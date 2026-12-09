@@ -1,52 +1,116 @@
 # AI Pilot for DeepSeek Harness
 
 Персональный оркестратор задач для чата **DeepSeek Harness**. Каждый пользователь
-работает под своим аккаунтом DSH и со своими локальными данными: репозиторий не
-содержит общих токенов, истории или базы задач.
+работает под своим аккаунтом DSH и со своими локальными данными: в репозитории нет
+общих токенов, истории или базы задач.
 
-- Пять режимов: **Агент**, **Архитектура**, **План**, **Ревью**, **Вёрстка**.
+- Шесть режимов: **Агент**, **Проект**, **Архитектура**, **План**, **Ревью**,
+  **Вёрстка**.
 - План → подтверждение → выполнение по шагам; «Авто» и красная «!» для
   автоматического подтверждения.
-- Сводка планов/отчётов/вопросов в `.md`, просмотр отчёта и плана из карточки
-  задачи, единый стандарт отображения Markdown (14px).
-- Память проекта и задач в локальном SQLite; персональная история запросов.
-- Опциональный общий сервер истории — выключен по умолчанию и требует свой токен.
+- **Проект:** проектная библиотека из четырёх `.md`-файлов и детерминированный
+  runbook для долгих задач.
+- Планы, отчёты и вопросы сохраняются в `.md`; единый просмотр Markdown из
+  карточки задачи.
+- Память проекта и история задач — в локальном SQLite.
 - Обновление модуля через Git по версиям из настроек AI Pilot.
 
 ## Требования
 
-- DeepSeek Harness `>=0.2.2-rc.5 <0.3.0`.
-- Node.js 24+ — только для запуска тестов и общего сервера истории.
-- Git — для установки из репозитория и обновлений.
+| Зависимость | Версия | Зачем | Ссылка |
+|---|---|---|---|
+| **DeepSeek Harness** | `>=0.2.2-rc.5 <0.3.0` | host-приложение и runtime AI Pilot | [GitHub](https://github.com/deepseek-ai/deepseek-harness) · [docs](https://deepseek-harness.github.io/deepseek-harness/) |
+| **Git** | актуальная | клонирование репозитория и обновления | [git-scm.com/downloads](https://git-scm.com/downloads) |
+| **Node.js** | **24+**, опционально | только тесты и общий сервер истории | [nodejs.org/en/download](https://nodejs.org/en/download) |
 
-## Установка на другой компьютер
+AI Pilot **не требует** `npm install`, сборки или отдельных npm-зависимостей.
+DSH Desktop использует встроенный runtime; отдельный Node нужен только для
+`node scripts/test-orchestrator.mjs` и `node server.js`. Если вы ставите сам DSH
+через `npx` или из исходников, Node нужен для установки DSH — это требование DSH,
+а не AI Pilot.
 
-1. Установите DeepSeek Harness и войдите в **свой** аккаунт.
-2. Склонируйте репозиторий:
+## Быстрый старт
 
-   ```bash
-   git clone https://github.com/lewka151/aipilot-harness.git
-   ```
+### 1. Установите DeepSeek Harness
 
-3. В DSH откройте **Plugins** → **Add plugin** и выберите каталог
-   `aipilot-harness/aipilot-plugin`.
-4. Проверьте строку **AI Pilot** в списке плагинов и перезапустите DSH, если
-   интерфейс ещё не обновился.
+Установите официальную сборку DSH (если доступна для вашей ОС) или запустите
+Web UI:
 
-После установки каждый пользователь получает собственный AI Pilot: настройки,
-промпты и история хранятся в `~/.dsh/aipilot/aipilot.db`, память проекта — в
-`<project>/.aipilot/`. Эти данные не попадают в Git и не передаются другим
-пользователям. Модель и аккаунт берутся из текущей сессии DSH.
+```bash
+npx @deepseek-ai/dsh web
+```
 
-## Обновление по версиям
+Проверьте версию — она должна попадать в диапазон `>=0.2.2-rc.5 <0.3.0`:
 
-Рекомендуемый способ установки — git-клон репозитория: тогда обновление работает
-прямо из DSH.
+```bash
+dsh --version
+```
 
-- **Из интерфейса:** **Настройки AI Pilot** → **Обновления** → **Проверить**,
-  затем **Обновить**. Модуль сравнивает semver с `main` на GitHub и выполняет
-  `git pull --ff-only` в корне клона. После обновления перезапустите DSH, чтобы
-  применить host-часть.
+Ссылки: [репозиторий DSH](https://github.com/deepseek-ai/deepseek-harness),
+[документация](https://deepseek-harness.github.io/deepseek-harness/),
+[релизы](https://github.com/deepseek-ai/deepseek-harness/releases).
+
+### 2. Установите Git
+
+Git нужен для клонирования AI Pilot и обновлений из DSH. Достаточно актуальной
+версии; проверка — `git --version`.
+
+| ОС | Команда |
+|---|---|
+| **Windows** | `winget install --id Git.Git -e --source winget` |
+| **Linux (Debian/Ubuntu)** | `sudo apt update && sudo apt install -y git` |
+| **Linux (Fedora)** | `sudo dnf install -y git` |
+| **Linux (Arch)** | `sudo pacman -S --needed git` |
+| **macOS** | `xcode-select --install` или `brew install git` |
+
+Альтернатива — установщик с [git-scm.com/downloads](https://git-scm.com/downloads).
+
+### 3. Установите Node.js 24+ только при необходимости
+
+Пропустите этот шаг, если не запускаете тесты и общий сервер истории. DSH
+Desktop уже содержит подходящий runtime. Проверка: `node --version` → `v24+`.
+
+| ОС | Команда |
+|---|---|
+| **Windows** | `winget install --id OpenJS.NodeJS.LTS -e --source winget` |
+| **Linux (Debian/Ubuntu)** | `curl -fsSL https://deb.nodesource.com/setup_24.x \| sudo -E bash -`<br>`sudo apt-get install -y nodejs` |
+| **Linux (Fedora)** | `curl -fsSL https://rpm.nodesource.com/setup_24.x \| sudo bash -`<br>`sudo dnf install -y nodejs` |
+| **macOS** | `brew install node` |
+
+Альтернатива — установщик с [nodejs.org/en/download](https://nodejs.org/en/download).
+Для управления версиями можно использовать [nvm](https://github.com/nvm-sh/nvm).
+
+### 4. Склонируйте и подключите AI Pilot
+
+```bash
+git clone https://github.com/lewka151/aipilot-harness.git
+cd aipilot-harness
+```
+
+В DSH откройте **Plugins → Add plugin** и выберите каталог:
+
+- Windows: `%USERPROFILE%\aipilot-harness\aipilot-plugin`
+- Linux/macOS: `~/aipilot-harness/aipilot-plugin`
+
+Убедитесь, что **AI Pilot** включён. Перезапустите DSH или обновите страницу,
+если интерфейс ещё не появился.
+
+### 5. Проверьте установку
+
+- `dsh --version` — версия в поддерживаемом диапазоне.
+- Plugin Manager показывает AI Pilot включённым.
+- В строке ввода есть кнопка AI Pilot, шестерёнка настроек и история.
+- Опционально: `cd aipilot-plugin && node scripts/test-orchestrator.mjs` —
+  должно пройти 47 тестов.
+
+## Обновление
+
+Рекомендуемый способ — установка из git-клона: тогда обновление работает прямо
+из DSH.
+
+- **Из интерфейса:** **Настройки AI Pilot → Обновления → Проверить**, затем
+  **Обновить**. Модуль сравнивает semver с `main` на GitHub и выполняет
+  `git pull --ff-only` в корне клона.
 - **Вручную:**
 
   ```bash
@@ -54,17 +118,29 @@
   git pull --ff-only origin main
   ```
 
-Версии фиксируются Git-тегами `vMAJOR.MINOR.PATCH` и описаны в
-[CHANGELOG.md](CHANGELOG.md). Если плагин установлен копией без `.git`, кнопка
-обновления покажет инструкцию вместо перезаписи файлов.
+После обновления перезапустите DSH, чтобы применить host-часть. Версии
+фиксируются тегами `vMAJOR.MINOR.PATCH` и описаны в [CHANGELOG.md](CHANGELOG.md).
+Если плагин установлен копией без `.git`, кнопка обновления покажет инструкцию.
 
-## Безопасность и данные
+## Данные и безопасность
 
-- В репозитории нет `.env`, ключей, токенов, баз данных и локальных логов.
-- Токен общего сервера истории хранится только в настройках DSH и передаётся
-  в заголовке `Authorization`. Запускайте сервер за HTTPS/reverse proxy.
-- Не коммитьте `docker/auth.env`, `*.db` и файлы из `.gitignore`.
+- Настройки, промпты и история: `~/.dsh/aipilot/aipilot.db`
+  (Windows: `%USERPROFILE%\.dsh\aipilot\aipilot.db`).
+- Память проекта: `<проект>/.aipilot/`.
+- Эти данные не попадают в Git и не передаются другим пользователям.
+- Токен общего сервера истории хранится только в настройках DSH и передаётся в
+  заголовке `Authorization`. Запускайте сервер за HTTPS/reverse proxy.
 - Уязвимости: [SECURITY.md](SECURITY.md).
+
+## Документация
+
+- [Полная установка: Windows, Linux, macOS](aipilot-plugin/INSTALL.md)
+  (англ. [INSTALL.en.md](aipilot-plugin/INSTALL.en.md)).
+- [Руководство](aipilot-plugin/docs/DETAIL.md) ·
+  [Архитектура](aipilot-plugin/docs/ARCHITECTURE.md).
+- [Сравнение с Command Center](aipilot-plugin/docs/COMPARISON_COMMAND_CENTER.md) ·
+  [scorecard](aipilot-plugin/docs/COMPARISON_SCORECARD.md).
+- [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Разработка
 
@@ -75,17 +151,8 @@ node --check index.js
 node scripts/test-orchestrator.mjs
 ```
 
-Структура:
-
-```text
-aipilot-plugin/        Host-плагин, клиентская часть, промпты и тесты
-aipilot-plugin/docs/   Архитектура, руководство и детали
-.github/workflows/     CI: проверка синтаксиса и тесты
-```
-
-Подробное руководство: [docs/DETAIL.md](aipilot-plugin/docs/DETAIL.md)
-(англ. [docs/DETAIL.en.md](aipilot-plugin/docs/DETAIL.en.md)). Архитектура:
-[docs/ARCHITECTURE.md](aipilot-plugin/docs/ARCHITECTURE.md).
+Структура: `aipilot-plugin/` — Host-плагин, клиентская часть, промпты и тесты;
+`.github/workflows/` — CI.
 
 ## Лицензия
 

@@ -2,8 +2,29 @@
 
 AI Pilot for the DeepSeek Harness chat.
 
-- Five modes: **Агент** (первый, режим по умолчанию), **Архитектура**, **План**,
+## Requirements
+
+- **DeepSeek Harness** `>=0.2.2-rc.5 <0.3.0` —
+  [repository](https://github.com/deepseek-ai/deepseek-harness) ·
+  [docs](https://deepseek-harness.github.io/deepseek-harness/).
+- **Git** — to clone the repository and receive updates:
+  [git-scm.com/downloads](https://git-scm.com/downloads).
+- **Node.js 24+ (optional)** — only for tests and the shared history server:
+  [nodejs.org/en/download](https://nodejs.org/en/download).
+
+The plugin itself has no `npm install`, build step, or npm runtime
+dependencies; DSH Desktop supplies the runtime. Full per-OS installation for
+Windows, Linux, and macOS: [INSTALL.md](INSTALL.md) ·
+[INSTALL.en.md](INSTALL.en.md).
+
+- Six modes: **Агент** (first, default), **Проект**, **Архитектура**, **План**,
   **Ревью**, **Вёрстка**.
+- **Project mode** keeps a versioned project library at `.aipilot/project/`
+  (`PROJECT_DEFINITION`, `ARCHITECTURE`, `STAGE_PLAN`, `OPERATION_MEMORY`) and
+  injects it only in this mode with a 3 000-character cap.
+- **Deterministic runbook** for long tasks: `run.plan` → `run.next` →
+  `run.complete` (evidence required) → `run.block`; a final result requires a
+  completed runbook. Artifacts live at `.aipilot/plans/<task>.runbook.json`.
 - Tasks are created automatically from user chat messages.
 - Plan → review → execute pipeline: layout auto-executes after approval, plan
   mode asks the user first.
@@ -63,6 +84,9 @@ AI Pilot for the DeepSeek Harness chat.
 - The running task card sits above the composer; the same card is attached to
   the assistant turn when the task is done.
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Architecture comparison with the external Command Center project:
+  [analysis](docs/COMPARISON_COMMAND_CENTER.md) and
+  [scorecard](docs/COMPARISON_SCORECARD.md).
 - AI Pilot UI no longer shows task time/tokens; the harness's own token footer is
   unchanged.
 - AI Pilot works in one chat: automatic prompts do not launch subagents, and
@@ -99,7 +123,7 @@ Full usage, commands, prompt files, and shared server:
 
 Review findings and layout mechanics: [docs/REVIEW_AI_PILOT.md](docs/REVIEW_AI_PILOT.md).
 
-Installation on another computer: [INSTALL.md](INSTALL.md) ·
+Full installation (Windows, Linux, macOS): [INSTALL.md](INSTALL.md) ·
 [INSTALL.en.md](INSTALL.en.md).
 
 ## Shared history server

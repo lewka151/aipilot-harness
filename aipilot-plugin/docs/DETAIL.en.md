@@ -12,11 +12,47 @@ Installation on another computer: [INSTALL.en.md](../INSTALL.en.md).
   The plan and every step are confirmed interactively: a "Confirm plan" card and
   a "Confirm step" card with actions, criteria, and questions. Auto skips only
   question-free steps and keeps the plan confirmation; force «!» confirms all.
+- **Project** — long-running work: project library, Stage/Step/Gate, and a
+  deterministic runbook. Plan and step gates behave like Agent.
 - **Architecture** — design the solution without changing files.
 - **Plan** — prepare a plan; AI Pilot then asks whether to execute it.
 - **Review** — review the architecture or plan.
 - **Layout** — implement a UI from an image/Figma/brief and save files into the
   project.
+
+## Project mode: library and runbook
+
+The project library lives in `.aipilot/project/` and has four Markdown owners:
+
+- `PROJECT_DEFINITION.md` — purpose, audience, requirements, boundaries;
+- `ARCHITECTURE.md` — accepted architecture, interfaces, constraints, risks;
+- `STAGE_PLAN.md` — current stage, stages, decision gates, next;
+- `OPERATION_MEMORY.md` — current focus, facts, open questions, next step.
+
+`project.json` stores the monotonic version and file hashes. Writes are atomic
+and check `expectedVersion`; on a conflict, call `project.get`, read the current
+version, and retry. Use the `aipilot` tool:
+
+- `project.init` — create missing files;
+- `project.get` — read one file or the whole library (3 000-character cap);
+- `project.save` — save a file with the current version.
+
+The library is injected into the prompt **only in Project mode**, capped at
+3 000 characters; other modes pay no extra tokens.
+
+### Deterministic runbook
+
+After the plan is confirmed, create a runbook:
+
+1. `run.plan` — ordered steps with checks; at most 20.
+2. `run.next` — return only the current step; the host rejects skipping.
+3. Do the work and run the checks.
+4. `run.complete` — close the current step; non-empty `evidence` is required.
+5. On a blocker, call `run.block` with the exact reason.
+
+`run.status` is read-only. A final `result` does not pass until the runbook is
+`done`. A copy is stored at `.aipilot/plans/<task>.runbook.json`, and progress is
+visible in the task card and Details window.
 
 ## Tasks and pipeline
 
@@ -476,7 +512,7 @@ active for retry.
 
 ## Projection and tool actions
 
-Projection: `version/stateVersion = 8`; `parseState` accepts 5, 6, 7, and 8 for
+Projection: `version/stateVersion = 9`; `parseState` accepts 5, 6, 7, 8, and 9 for
 soft migration; a missing `autoAll` migrates to `false`. `AI_PILOT_TOOL_ACTIONS` is the single schema/parser list; the
 dead `phase` action is removed (`progress.phase` still sets the phase). The
 `step` action opens the interactive step confirmation; `review` in agent mode

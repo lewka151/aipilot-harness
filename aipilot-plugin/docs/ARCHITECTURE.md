@@ -83,10 +83,37 @@ Prompt budget ограничивает итоговый текст и добав
 `turn-stopping` использует `agent.steer()` для review/execute в том же turn,
 поэтому phase-переходы не создают отдельный user-запрос.
 
+## 5.1. Project mode: library and deterministic runbook
+
+`project` is the long-task mode. It uses the same plan/review/execute phases and
+interactive gates as `agent`, plus two additions.
+
+**Project library.** Four markdown owners live under `.aipilot/project/`:
+
+- `PROJECT_DEFINITION.md` — purpose, audience, requirements, boundaries;
+- `ARCHITECTURE.md` — accepted architecture, interfaces, constraints, risks;
+- `STAGE_PLAN.md` — current stage, stages, decision gates, next;
+- `OPERATION_MEMORY.md` — current focus, facts, open questions, next step.
+
+`project.json` stores a monotonic version and per-file size/hash. Writes are
+atomic and use an optimistic `expectedVersion`; a conflict returns the current
+version instead of overwriting. `project.init`, `project.get`, and
+`project.save` are the only tool actions. Project text is injected only in
+`project` mode, capped at 3 000 characters; other modes pay no extra tokens.
+
+**Deterministic runbook.** After the plan is confirmed, `run.plan` stores an
+ordered runbook with checks. `run.next` exposes only the current step;
+`run.complete` requires that step and non-empty evidence; `run.block` records a
+blocker; `run.status` is read-only. The host rejects out-of-order completion and
+a final `result` requires `runbook.status = done`. The runbook is kept in the
+task projection (state schema 9) and mirrored to
+`.aipilot/plans/<task>.runbook.json` for audit.
+
 ## 6. Инструменты и guard
 
 - `aipilot` tool: add/status/remove/off/list/design/artifact/progress/plan/
-  review/step/memory/report/result.
+  review/step/memory/report/result, `project.init/get/save`, and
+  `run.plan/next/complete/block/status`.
 - `review` (agent) и `step` вызывают `ctx.userQuestions.ask()` обычным вопросом
   (без intent): одно действие «Подтвердить» и поле ответа; введённый текст
   возвращается как `feedback`, решение — полем `gate` в tool result.
@@ -177,9 +204,9 @@ turnTail привязывает карточку к сообщению толь�
 
 ## 9. Долговечность
 
-Состояние — fold по session log. `stateVersion=8`, `parseState` принимает 5/6/7/8.
+Состояние — fold по session log. `stateVersion=9`, `parseState` принимает 5/6/7/8/9.
 view содержит task id/title/status/mode/stage/phase/phaseReached/steps/plan/
-planConfirmedAt/confirmedStep/gateIndex/gateTitle/gateState/gateAt/runState/
+planConfirmedAt/confirmedStep/runbook/gateIndex/gateTitle/gateState/gateAt/runState/
 lastError/timestamps и `autoApprove`/`autoAll`. `sessionTitle.rename` даёт безымянной AI Pilot-сессии имя
 `AI Pilot: <task>`; существующее название не меняется. Неизменённые дефолтные
 промпты и workflow-шаги обновляются из `prompts/*.md` по хэшу старого тела;

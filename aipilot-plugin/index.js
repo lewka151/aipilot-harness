@@ -28,8 +28,25 @@ import {
   projectMemoryPath,
   recallChunks,
 } from './project-memory.js'
+import {
+  initProjectLibrary,
+  PROJECT_FILES,
+  projectDetail,
+  projectPromptText,
+  readProjectLibrary,
+  saveProjectFile,
+} from './project-library.js'
+import {
+  blockRunbook,
+  completeRunbookStep,
+  createRunbook,
+  nextRunbookStep,
+  runbookPromptText,
+  runbookView,
+  writeRunbookFile,
+} from './runbook.js'
 
-const MODES = ['architecture', 'plan', 'review', 'layout', 'agent']
+const MODES = ['architecture', 'plan', 'review', 'layout', 'agent', 'project']
 const STATUSES = ['queued', 'active', 'blocked', 'done']
 const STAGES = ['planning', 'review', 'awaiting-approval', 'executing', 'done']
 const PROMPT_TEXT_KEYS = ['base', ...['none', ...STAGES].map(stage => `stage:${stage}`)]
@@ -101,6 +118,7 @@ const MODE_LABEL = {
   review: 'review',
   layout: 'layout',
   agent: 'agent',
+  project: 'project',
 }
 
 const MODE_RULES = {
@@ -132,6 +150,11 @@ const MODE_RULES = {
     'Make the required changes, run relevant checks, and report concrete results.',
     'Follow an approved plan when one is present; do not redo architecture or planning unless the task is blocked.',
   ].join(' '),
+  project: [
+    'Run a long-lived project with explicit stages, decisions, and a deterministic runbook.',
+    'Read and update the project library only at decisions and stage boundaries; keep it compact.',
+    'After the plan is confirmed, execute one runbook step at a time and require evidence before completion.',
+  ].join(' '),
 }
 
 function isRecord(value) {
@@ -141,6 +164,8 @@ function isRecord(value) {
 export const AI_PILOT_TOOL_ACTIONS = [
   'add', 'status', 'remove', 'off', 'list', 'design', 'artifact',
   'progress', 'plan', 'review', 'step', 'memory', 'report', 'result',
+  'project.init', 'project.get', 'project.save',
+  'run.plan', 'run.next', 'run.complete', 'run.block', 'run.status',
 ]
 
 function cleanTitle(value) {
@@ -2180,6 +2205,7 @@ function normalizeMode(value) {
   if (mode === 'review' || mode === 'ревью') return 'review'
   if (mode === 'layout' || mode === 'верстка' || mode === 'figma' || mode === 'design') return 'layout'
   if (mode === 'agent' || mode === 'агент') return 'agent'
+  if (mode === 'project' || mode === 'проект' || mode === 'long' || mode === 'long-task') return 'project'
   return undefined
 }
 
@@ -2226,6 +2252,7 @@ function newTask(input) {
     planTotal: 0,
     planConfirmedAt: null,
     confirmedStep: 0,
+    runbook: null,
     gateIndex: 0,
     gateTitle: '',
     gateState: '',
@@ -2432,6 +2459,77 @@ export function parseToolArgs(args) {
         viewport: typeof args.viewport === 'string' ? args.viewport.trim() : '',
       },
     }
+  }
+  if (action === 'run.plan' || action === 'run_plan') {
+    if (!Array.isArray(args.steps) || args.steps.length === 0) {
+      return { ok: false, error: 'steps is required for run.plan' }
+    }
+    if (args.steps.length > 20) return { ok: false, error: 'run.plan allows at most 20 steps' }
+    return {
+      ok: true,
+      action: {
+        kind: 'run.plan',
+        title: cleanTitle(args.runTitle ?? args.title ?? 'Runbook'),
+        steps: args.steps,
+        replace: args.replace === true,
+      },
+    }
+  }
+  if (action === 'run.next' || action === 'run_next') {
+    return { ok: true, action: { kind: 'run.next' } }
+  }
+  if (action === 'run.complete' || action === 'run_complete') {
+    const runStep = Number(args.runStep)
+    if (!Number.isInteger(runStep) || runStep < 1) {
+      return { ok: false, error: 'runStep must be a positive integer for run.complete' }
+    }
+    if (typeof args.evidence !== 'string' || args.evidence.trim() === '') {
+      return { ok: false, error: 'evidence is required for run.complete' }
+    }
+    return {
+      ok: true,
+      action: {
+        kind: 'run.complete',
+        index: runStep - 1,
+        evidence: args.evidence.trim().slice(0, 4000),
+        checks: toolStringList(args.checks),
+      },
+    }
+  }
+  if (action === 'run.block' || action === 'run_block') {
+    if (typeof args.reason !== 'string' || args.reason.trim() === '') {
+      return { ok: false, error: 'reason is required for run.block' }
+    }
+    return { ok: true, action: { kind: 'run.block', reason: args.reason.trim().slice(0, 4000) } }
+  }
+  if (action === 'run.status' || action === 'run_status') {
+    return { ok: true, action: { kind: 'run.status' } }
+  }
+  if (action === 'project.init' || action === 'project_init') {
+    return { ok: true, action: { kind: 'project.init' } }
+  }
+  if (action === 'project.get' || action === 'project_get') {
+    const file = typeof args.projectFile === 'string' ? args.projectFile.trim() : ''
+    if (file !== '' && !PROJECT_FILES.includes(file)) {
+      return { ok: false, error: `projectFile must be one of ${PROJECT_FILES.join(', ')}` }
+    }
+    const maxChars = Number.isFinite(Number(args.maxChars))
+      ? Math.max(200, Math.min(20000, Math.floor(Number(args.maxChars))))
+      : 3000
+    return { ok: true, action: { kind: 'project.get', file, maxChars } }
+  }
+  if (action === 'project.save' || action === 'project_save') {
+    const file = typeof args.projectFile === 'string' ? args.projectFile.trim() : ''
+    if (!PROJECT_FILES.includes(file)) {
+      return { ok: false, error: `projectFile must be one of ${PROJECT_FILES.join(', ')}` }
+    }
+    if (typeof args.text !== 'string' || args.text.trim() === '') {
+      return { ok: false, error: 'text is required for project.save' }
+    }
+    const expectedVersion = Number.isFinite(Number(args.expectedVersion))
+      ? Math.max(0, Math.floor(Number(args.expectedVersion)))
+      : undefined
+    return { ok: true, action: { kind: 'project.save', file, text: args.text, expectedVersion } }
   }
   if (action === 'progress') {
     return {
@@ -2686,7 +2784,7 @@ export function reduce(state, action) {
       if (state.activeTaskId === null) return state
       const stage = state.mode === 'plan'
         ? 'awaiting-approval'
-        : state.mode === 'agent' || state.mode === 'layout' ? 'review' : 'planning'
+        : state.mode === 'agent' || state.mode === 'layout' || state.mode === 'project' ? 'review' : 'planning'
       const planTotal = typeof action.text === 'string' ? countPlanLines(action.text) : 0
       return withTask(state, state.activeTaskId, {
         stage,
@@ -2710,12 +2808,12 @@ export function reduce(state, action) {
       // (other modes, auto-approve, or a direct model verdict) uses `approved`.
       const approved = action.gate === undefined ? action.approved === true : action.gate === 'approved'
       const phase = approved
-        ? state.mode === 'plan' ? 'approval' : state.mode === 'agent' || state.mode === 'layout' ? 'execute' : 'planner'
+        ? state.mode === 'plan' ? 'approval' : state.mode === 'agent' || state.mode === 'layout' || state.mode === 'project' ? 'execute' : 'planner'
         : 'planner'
       const stage = approved
         ? state.mode === 'plan'
           ? 'awaiting-approval'
-          : state.mode === 'agent' || state.mode === 'layout' ? 'executing' : 'planning'
+          : state.mode === 'agent' || state.mode === 'layout' || state.mode === 'project' ? 'executing' : 'planning'
         : 'planning'
       return withTask(state, state.activeTaskId, {
         stage,
@@ -2871,6 +2969,49 @@ export function reduce(state, action) {
       }
       return withTask(state, state.activeTaskId, patch)
     }
+    case 'run.plan': {
+      if (state.activeTaskId === null) return state
+      const task = state.tasks.find(item => item.id === state.activeTaskId)
+      if (task === undefined || task.planConfirmedAt === null || task.planConfirmedAt === undefined) return state
+      if (task.runbook !== null && task.runbook !== undefined && action.replace !== true) return state
+      try {
+        return withTask(state, state.activeTaskId, { runbook: createRunbook(action.title, action.steps) })
+      } catch {
+        return state
+      }
+    }
+    case 'run.next': {
+      if (state.activeTaskId === null) return state
+      const task = state.tasks.find(item => item.id === state.activeTaskId)
+      if (task === undefined) return state
+      try {
+        return withTask(state, state.activeTaskId, { runbook: nextRunbookStep(task.runbook).runbook })
+      } catch {
+        return state
+      }
+    }
+    case 'run.complete': {
+      if (state.activeTaskId === null) return state
+      const task = state.tasks.find(item => item.id === state.activeTaskId)
+      if (task === undefined) return state
+      try {
+        const result = completeRunbookStep(task.runbook, action.index, action.evidence, action.checks)
+        return withTask(state, state.activeTaskId, { runbook: result.runbook })
+      } catch {
+        return state
+      }
+    }
+    case 'run.block': {
+      if (state.activeTaskId === null) return state
+      const task = state.tasks.find(item => item.id === state.activeTaskId)
+      if (task === undefined) return state
+      try {
+        return withTask(state, state.activeTaskId, { runbook: blockRunbook(task.runbook, action.reason) })
+      } catch {
+        return state
+      }
+    }
+    case 'run.status':
     case 'list':
     default:
       return state
@@ -2905,6 +3046,7 @@ function viewOf(state) {
         planTotal: Number(task.planTotal) || 0,
         planConfirmedAt: task.planConfirmedAt ?? null,
         confirmedStep: Number(task.confirmedStep) || 0,
+        runbook: runbookView(task.runbook),
         gateIndex: Number(task.gateIndex) || 0,
         gateTitle: task.gateTitle ?? '',
         gateState: task.gateState ?? '',
@@ -2929,10 +3071,10 @@ function viewOf(state) {
 
 function parseState(value) {
   if (!isRecord(value)) throw new Error('AI Pilot state must be an object')
-  if (value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8) {
+  if (value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8 && value.version !== 9) {
     throw new Error('unsupported AI Pilot state version')
   }
-  value = { ...value, version: 8, autoAll: value.autoAll === true }
+  value = { ...value, version: 9, autoAll: value.autoAll === true }
   if (typeof value.active !== 'boolean') throw new Error('AI Pilot state.active must be boolean')
   if (typeof value.autoApprove !== 'boolean') throw new Error('AI Pilot state.autoApprove must be boolean')
   if (typeof value.autoAll !== 'boolean') throw new Error('AI Pilot state.autoAll must be boolean')
@@ -3011,7 +3153,7 @@ function toolResultGate(message) {
 /** Pure projection unit shared by the prompt section and the Client view. */
 export const aipilotProjection = {
   key: 'aipilot',
-  stateVersion: 8,
+  stateVersion: 9,
   stateSchema,
   init: emptyState,
   apply: (state, event) => {
@@ -3040,12 +3182,19 @@ export const aipilotProjection = {
               ...task,
               planConfirmedAt: task.planConfirmedAt ?? null,
               confirmedStep: 0,
+              runbook: task.runbook ?? null,
               gateIndex: 0,
               gateTitle: '',
               gateState: '',
               gateAt: null,
             }
           : task),
+      }
+    }
+    if (state.tasks.some(task => task.runbook === undefined)) {
+      state = {
+        ...state,
+        tasks: state.tasks.map(task => task.runbook === undefined ? { ...task, runbook: null } : task),
       }
     }
     if (event.type === 'session/end-seed' && event.data?.inherited === true) {
@@ -3217,7 +3366,7 @@ export function planningGuardReason(state, exec) {
   const task = activeTask(state)
   if (task === undefined || task.stage === 'done') return null
   const mutation = isPlanningMutation(exec)
-  if (state.mode === 'agent') {
+  if (state.mode === 'agent' || state.mode === 'project') {
     if (!mutation) return null
     if (task.stage === 'review') {
       return 'AI Pilot plan is saved but not confirmed by the user yet. '
@@ -3280,7 +3429,7 @@ export function autoApproves(state) {
   return state.active
     && (state.autoApprove === true || state.autoAll === true)
     && state.activeTaskId !== null
-    && (state.mode === 'agent' || state.mode === 'layout')
+    && (state.mode === 'agent' || state.mode === 'layout' || state.mode === 'project')
 }
 
 /**
@@ -3292,7 +3441,7 @@ export function planAutoApproves(state) {
   return state.active
     && state.autoAll === true
     && state.activeTaskId !== null
-    && (state.mode === 'agent' || state.mode === 'layout')
+    && (state.mode === 'agent' || state.mode === 'layout' || state.mode === 'project')
 }
 
 /** User-facing copy of the interactive plan/step cards, per reply language. */
@@ -3469,6 +3618,8 @@ export function promptText(state, context = {}) {
   const workflowGuidance = context.workflowText || ''
   const memoryText = context.memoryText ?? ''
   const recalledText = context.recalledText ?? ''
+  const projectText = context.projectText ?? ''
+  const runbookText = context.runbookText ?? ''
   const instructionRef = context.instructionRef
   const language = context.language === 'en' ? 'en' : 'ru'
   const refLine = instructionRef?.promptId === null || instructionRef?.promptId === undefined
@@ -3498,10 +3649,10 @@ export function promptText(state, context = {}) {
               + 'but the plan card is still confirmed by the user. When a mismatch, an important clarification, an error, or a blocker appears, '
               + 'stop and ask the user with `ask_user_question` (or the `aipilot` step card with questions) instead of guessing. '
               + 'It does not change the sandbox mode or approval policy; still follow the task and safety instructions.'
-            : (state.mode === 'agent' || state.mode === 'layout')
+            : (state.mode === 'agent' || state.mode === 'layout' || state.mode === 'project')
               ? 'Auto-approve is armed for the next started task: tool approvals and step cards are automatic there, '
                 + 'but the plan card still requires the user confirmation.'
-              : 'Auto-approve is armed but applies only in agent or layout mode; switch AI Pilot for execution.',
+              : 'Auto-approve is armed but applies only in agent, layout, or project mode; switch AI Pilot for execution.',
       ]
     : []
   const finalSection = final?.enabled && (stage === 'executing' || stage === 'done')
@@ -3520,7 +3671,7 @@ export function promptText(state, context = {}) {
         'A passing result marks the task done automatically; do not call status done after it.',
       ].filter(Boolean)
     : []
-  const gateSection = state.mode === 'agent' && task !== undefined
+  const gateSection = (state.mode === 'agent' || state.mode === 'project') && task !== undefined
     ? [
         '### Interactive execution gate',
         'Agent mode confirms the plan and every plan step with the user before project changes:',
@@ -3558,6 +3709,8 @@ export function promptText(state, context = {}) {
     ...approval,
     ...(memoryText === '' ? [] : ['', '### Compressed task memory', memoryText]),
     ...(recalledText === '' ? [] : ['', '### Recalled project memory', recalledText]),
+    ...(projectText === '' ? [] : ['', '### Project library', projectText]),
+    ...(runbookText === '' ? [] : ['', runbookText]),
     ...(finalSection.length === 0 ? [] : ['', ...finalSection]),
     '',
     '### Board',
@@ -3595,11 +3748,15 @@ export function phasePrompt(state, task) {
     '',
     MODE_RULES[state.mode],
     '',
-    state.mode === 'agent'
-      ? 'Agent mode: decompose the task into numbered executable steps and save the plan with the `aipilot` tool action "plan". '
-        + 'Each top-level numbered line is one gate step; nested bullets are details. Then call "review" with approved:true to open the interactive plan card. '
-        + 'Before each step print the step plan in the chat as Markdown, then call "step" with a detailed step plan, criteria, and questions; edit files only after the user confirms. '
-        + 'Auto mode keeps the plan card interactive and skips only step cards without questions; "!" force mode skips every card. '
+    state.mode === 'agent' || state.mode === 'project'
+      ? (state.mode === 'project'
+          ? 'Project mode: read the project library first (project.get; project.init once if missing), then define the current Stage/Step/Gate. '
+            + 'Save the plan with the `aipilot` tool action "plan" and confirm it with "review" before changes. '
+            + 'After confirmation, create a deterministic runbook with `run.plan` and execute one step at a time with `run.next`/`run.complete`.'
+          : 'Agent mode: decompose the task into numbered executable steps and save the plan with the `aipilot` tool action "plan". '
+            + 'Each top-level numbered line is one gate step; nested bullets are details. Then call "review" with approved:true to open the interactive plan card. '
+            + 'Before each step print the step plan in the chat as Markdown, then call "step" with a detailed step plan, criteria, and questions; edit files only after the user confirms. ')
+        + ' Auto mode keeps the plan card interactive and skips only step cards without questions; "!" force mode skips every card. '
         + 'With auto or force armed the cards are skipped as described, but the chat step, progress, and checks are not.'
       : 'Start with preparation: inspect the screenshots, links, data, and workspace you need and run preparation commands. Then create a concrete plan and save it with the `aipilot` tool action "plan". Do not implement project changes before the plan review.',
     'Work only in the current chat: do not launch subagents or create new sessions.',
@@ -3708,7 +3865,7 @@ function followupPrompt(state, task, kind) {
       `Review the plan for AI Pilot task ${task.id} in ${MODE_LABEL[state.mode]} mode.`,
       'Check completeness, ordering, risks, and verification.',
       'Call the `aipilot` tool with action "review" and approved:true only if the plan is safe and actionable; otherwise approved:false and explain what must change.',
-      'In agent mode the review call opens the user card; typed text there is the user answer and a closed card waits for the user message. In layout mode the verdict is applied automatically.',
+      'In agent or project mode the review call opens the user card; typed text there is the user answer and a closed card waits for the user message. In layout mode the verdict is applied automatically.',
     ]).join('\n')
   }
   if (kind === 'execute') {
@@ -3717,6 +3874,12 @@ function followupPrompt(state, task, kind) {
       'Use the saved design spec, write real UI files, and match the source at desktop and mobile widths.',
       'Run the available build/checks, then start the preview and capture or inspect screenshots at the target viewports; compare against the source and fix visible mismatches.',
       'Save the final result with UI files, visual checks (or an explicit `visual verification unavailable: <reason>` check), and intentional deviations.',
+    ] : state.mode === 'project' ? [
+      `Execute the approved project plan for AI Pilot task ${task.id} through its runbook.`,
+      'Create the ordered runbook with `aipilot` action "run.plan"; every step must have a concrete check.',
+      'Call "run.next" for the only allowed step, do the work, run the checks, then call "run.complete" with evidence.',
+      'Never skip or reorder steps; on a blocker call "run.block" with the exact reason.',
+      'Save the final result with "result" only after the runbook is complete; update the project library at accepted decisions.',
     ] : state.mode === 'agent' ? [
       `Execute the approved plan for AI Pilot task ${task.id}, one step at a time.`,
       'Before each plan step print the full step plan in the chat as Markdown, then call the `aipilot` tool action "step" with stepIndex, title, detail (actions, files, verification), criteria, and open questions.',
@@ -4357,6 +4520,9 @@ export function buildTaskDetail(input) {
   const settings = getMemorySettings(db)
   const language = resolveLanguage(getLanguageSettings(db), task.title)
   const cwd = session.header?.cwd
+  const project = cwd === undefined || cwd === '' ? { available: false, version: 0, updatedAt: '', files: [], totalChars: 0 } : projectDetail(cwd)
+  const projectText = mode === 'project' && cwd !== undefined && cwd !== '' ? projectPromptText(cwd, 3000) : ''
+  const runbookText = task.runbook === null || task.runbook === undefined ? '' : runbookPromptText(task.runbook, 1200)
   let recalled = { text: '' }
   if (cwd !== undefined && cwd !== '') {
     try {
@@ -4377,6 +4543,8 @@ export function buildTaskDetail(input) {
     stageText: promptTextValue(db, `stage:${task.stage}`, prompts.stages[task.stage] ?? ''),
     memoryText: memory.compressed ?? '',
     recalledText: recalled.text,
+    projectText,
+    runbookText,
     instructionRef,
     language,
     tokenBudget: settings.maxPromptTokens,
@@ -4427,6 +4595,8 @@ export function buildTaskDetail(input) {
       lastTurn: task.lastTurn ?? null,
     },
     steps: { plan, workflow },
+    project,
+    runbook: runbookView(task.runbook),
     prompts: {
       assembled,
       base: String(prompts.base ?? ''),
@@ -4855,6 +5025,12 @@ export async function apply(ctx) {
               limit: settings.chunkLimit,
               maxChars: 1200,
             })
+        const projectText = state.mode === 'project' && cwd !== undefined && cwd !== ''
+          ? projectPromptText(cwd, 3000)
+          : ''
+        const runbookText = task?.runbook === null || task?.runbook === undefined
+          ? ''
+          : runbookPromptText(task.runbook, 1200)
         return promptText(state, {
           base: promptTextValue(db, 'base', prompts.base),
           modeText: modePromptText(db, state.mode),
@@ -4862,6 +5038,8 @@ export async function apply(ctx) {
           stageText: promptTextValue(db, `stage:${stage}`, prompts.stages[stage] ?? ''),
           memoryText: memory?.compressed ?? '',
           recalledText: recalled.text,
+          projectText,
+          runbookText,
           instructionRef: currentInstructionRef(db, state.mode),
           language,
           tokenBudget: settings.maxPromptTokens,
@@ -4893,6 +5071,10 @@ export async function apply(ctx) {
       + '"step" with the detailed plan of one step to open its interactive confirmation, '
       + '"result" with the final summary, '
       + '"memory" to store durable task memory, and "status"/"list"/"remove"/"off" for the board. '
+      + '"project.init"/"project.get"/"project.save" manage the versioned project library '
+      + '(.aipilot/project: definition, architecture, stage plan, operation memory). '
+      + '"run.plan"/"run.next"/"run.complete"/"run.block"/"run.status" drive the deterministic '
+      + 'long-task runbook (one current step, evidence required). '
       + 'The user controls modes, starting tasks, and auto-approve.',
     parameters: {
       type: 'object',
@@ -4933,7 +5115,39 @@ export async function apply(ctx) {
           enum: PHASES,
           description: 'Current orchestrator phase for action "progress".',
         },
-        text: { type: 'string', description: 'Full plan text for "plan", design spec for "design", or durable task memory for "memory".' },
+        projectFile: {
+          type: 'string',
+          enum: PROJECT_FILES,
+          description: 'Project library file for project.get/project.save.',
+        },
+        expectedVersion: {
+          type: 'number',
+          description: 'Expected project library version for project.save (optimistic lock).',
+        },
+        maxChars: {
+          type: 'number',
+          description: 'Maximum project text characters returned by project.get (default 3000).',
+        },
+        runTitle: { type: 'string', description: 'Runbook title for run.plan.' },
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              detail: { type: 'string' },
+              checks: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['title'],
+            additionalProperties: false,
+          },
+          description: 'Ordered runbook steps for run.plan (max 20).',
+        },
+        replace: { type: 'boolean', description: 'Replace an existing runbook in run.plan.' },
+        runStep: { type: 'number', description: '1-based current runbook step for run.complete.' },
+        evidence: { type: 'string', description: 'Concrete evidence for run.complete.' },
+        reason: { type: 'string', description: 'Blocker reason for run.block.' },
+        text: { type: 'string', description: 'Full plan text for "plan", design spec for "design", durable task memory for "memory", or project file body for project.save.' },
         detail: {
           type: 'string',
           description: 'Detailed markdown for the interactive card: extra plan notes for "review", or the step actions/files/verification for "step".',
@@ -4975,6 +5189,107 @@ export async function apply(ctx) {
       if (!before.active) throw new Error('AI Pilot is off; ask the user to choose a mode first')
       const active = activeTask(before)
       if (parsed.action.kind === 'list') return { summary: toolSummary(parsed.action, before) }
+
+      if (parsed.action.kind.startsWith('project.')) {
+        if (active === undefined) throw new Error('there is no active task for project memory')
+        const cwd = agent.session.header?.cwd
+        if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
+        if (parsed.action.kind === 'project.init') {
+          const result = initProjectLibrary(cwd)
+          return {
+            summary: `Project library initialized at .aipilot/project (v${result.version}, `
+              + `${result.created} file(s) created: ${PROJECT_FILES.join(', ')}).`,
+          }
+        }
+        if (parsed.action.kind === 'project.get') {
+          const library = readProjectLibrary(cwd, { file: parsed.action.file, maxChars: parsed.action.maxChars })
+          if (!library.available) {
+            return { summary: 'Project library is not initialized. Call project.init before reading it.' }
+          }
+          const header = `Project library v${library.version}${parsed.action.file === '' ? '' : ` · ${parsed.action.file}`}`
+            + `${library.truncated ? ' (truncated)' : ''}`
+          return { summary: `${header}\n\n${library.text}` }
+        }
+        if (parsed.action.kind === 'project.save') {
+          try {
+            const result = saveProjectFile(
+              cwd,
+              parsed.action.file,
+              parsed.action.text,
+              parsed.action.expectedVersion,
+            )
+            return {
+              summary: `Project file ${result.file} saved (v${result.version}, ${result.chars} chars).`,
+            }
+          } catch (error) {
+            if (error?.code === 'PROJECT_VERSION_CONFLICT') {
+              throw new Error(`${error.message}. Read project.get again and retry with the current version.`)
+            }
+            throw error
+          }
+        }
+      }
+
+      if (parsed.action.kind.startsWith('run.')) {
+        if (active === undefined) throw new Error('there is no active task for a runbook')
+        const cwd = agent.session.header?.cwd
+        if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
+        if (parsed.action.kind === 'run.status') {
+          const view = runbookView(active.runbook)
+          return {
+            summary: view === null
+              ? 'No runbook planned. Call run.plan after the plan is confirmed.'
+              : `Runbook ${view.status}: step ${Math.min(view.current + 1, view.total)}/${view.total}; `
+                + `${view.steps.filter(step => step.status === 'done').length} done.`,
+          }
+        }
+        if (parsed.action.kind === 'run.plan') {
+          if (active.planConfirmedAt === null || active.planConfirmedAt === undefined) {
+            throw new Error('the plan is not confirmed yet; call review approved:true first')
+          }
+          if (active.runbook !== null && active.runbook !== undefined && parsed.action.replace !== true) {
+            throw new Error('a runbook already exists; pass replace:true only after an approved replan')
+          }
+          const runbook = createRunbook(parsed.action.title, parsed.action.steps)
+          const path = writeRunbookFile(cwd, active.id, runbook)
+          return {
+            summary: `Runbook planned for ${active.id}: ${runbook.steps.length} steps; saved at ${path}. `
+              + 'Call run.next for the only allowed step.',
+          }
+        }
+        if (active.runbook === null || active.runbook === undefined) {
+          throw new Error('runbook is not planned; call run.plan first')
+        }
+        if (parsed.action.kind === 'run.next') {
+          const result = nextRunbookStep(active.runbook)
+          writeRunbookFile(cwd, active.id, result.runbook)
+          return {
+            summary: `Current runbook step ${result.index + 1}/${result.runbook.steps.length}: ${result.step.title}`
+              + (result.step.detail === '' ? '' : `\n${result.step.detail}`)
+              + (result.step.checks.length === 0 ? '' : `\nChecks: ${result.step.checks.join('; ')}`)
+              + '\nDo the work, run checks, then call run.complete with evidence.',
+          }
+        }
+        if (parsed.action.kind === 'run.complete') {
+          const result = completeRunbookStep(
+            active.runbook,
+            parsed.action.index,
+            parsed.action.evidence,
+            parsed.action.checks,
+          )
+          writeRunbookFile(cwd, active.id, result.runbook)
+          return {
+            summary: result.done
+              ? `Runbook complete for ${active.id}; save the final result.`
+              : `Runbook step ${parsed.action.index + 1} completed; next step ${result.runbook.current + 1}/${result.runbook.steps.length}.`,
+          }
+        }
+        if (parsed.action.kind === 'run.block') {
+          const runbook = blockRunbook(active.runbook, parsed.action.reason)
+          writeRunbookFile(cwd, active.id, runbook)
+          return { summary: `Runbook blocked for ${active.id}: ${parsed.action.reason}` }
+        }
+      }
 
       if (parsed.action.kind === 'memory') {
         if (active === undefined) throw new Error('there is no active task for memory')
@@ -5180,7 +5495,7 @@ export async function apply(ctx) {
         if (active === undefined) throw new Error('there is no active task to review')
         let gate
         let approvedText = ''
-        if (parsed.action.approved && before.mode === 'agent' && active.stage === 'review' && !planAutoApproves(before)) {
+        if (parsed.action.approved && (before.mode === 'agent' || before.mode === 'project') && active.stage === 'review' && !planAutoApproves(before)) {
           const language = resolveLanguage(getLanguageSettings(db), active.title)
           const labels = GATE_LABELS[language] ?? GATE_LABELS.ru
           const plan = getTaskMemory(db, agent.session.id, active.id).plan
@@ -5252,6 +5567,10 @@ export async function apply(ctx) {
 
       if (parsed.action.kind === 'result') {
         if (active === undefined) throw new Error('there is no active task for a final result')
+        if (active.runbook !== null && active.runbook !== undefined && active.runbook.status !== 'done') {
+          const view = runbookView(active.runbook)
+          throw new Error(`Runbook is ${view?.status ?? 'incomplete'}; finish all steps with run.complete before a final result.`)
+        }
         const ref = currentInstructionRef(db, before.mode)
         const result = saveTaskResult(db, agent.session.id, active.id, {
           summary: args.summary,

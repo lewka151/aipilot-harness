@@ -1,120 +1,324 @@
-# Установка AI Pilot на другой компьютер
+# Полная установка AI Pilot: Windows, Linux, macOS
 
-Это пошаговая инструкция для переноса уже готового модуля
-`@local/aipilot` (AI Pilot, ранее orchestrator) на другой компьютер с
-DeepSeek Harness.
+AI Pilot (`@local/aipilot`) — готовый плагин DeepSeek Harness. Он **не требует
+`npm install`, сборки или отдельных npm-зависимостей**: это каталог с
+`index.js`, `client.js`, `server.js`, промптами и настройками.
 
-Модуль не требует сборки и npm-зависимостей: это каталог с `index.js`,
-`client.js`, `server.js`, промптами и настройками. Копируется целиком.
+Инструкция покрывает полную установку: DSH, Git, опциональный Node.js 24+,
+клонирование репозитория и подключение плагина.
 
-## 1. Что понадобится
+## 1. Зависимости
 
-- DeepSeek Harness **0.2.2-rc.5** или совместимая версия из диапазона
-  `>=0.2.2-rc.5 <0.3.0`.
-- Node.js **24** для CLI-команд и standalone-сервера. В Desktop Harness уже
-  встроен подходящий Node; для сервера можно использовать его или обычный
-  Node 24.
-- Доступ к `%USERPROFILE%\.dsh` (или `$DSH_HOME`) на целевом компьютере.
-- Для общей истории — один компьютер, который будет сервером AI Pilot, и
-  сетевой доступ к его IP/порту.
+| Зависимость | Версия | Зачем | Ссылка |
+|---|---|---|---|
+| **DeepSeek Harness** | `>=0.2.2-rc.5 <0.3.0` | host-приложение и runtime AI Pilot | [GitHub](https://github.com/deepseek-ai/deepseek-harness) · [docs](https://deepseek-harness.github.io/deepseek-harness/) |
+| **Git** | актуальная | клонирование и обновления | [git-scm.com/downloads](https://git-scm.com/downloads) |
+| **Node.js** | **24+**, опционально | только тесты и общий сервер истории | [nodejs.org/en/download](https://nodejs.org/en/download) |
 
-Не нужно запускать `npm install`, `pnpm build` или компилировать клиент.
+**Важно:**
 
-## 2. Скопировать модуль
+- AI Pilot работает на runtime DSH. Отдельный Node не нужен для самого плагина.
+- Node 24+ нужен только для `node scripts/test-orchestrator.mjs` и `node server.js`.
+- Если вы ставите сам DSH через `npx` или из исходников, Node нужен для установки
+  DSH. Это требование DSH, а не AI Pilot.
+- Git нужен для `git clone` и обновлений; при установке копией без `.git`
+  обновление выполняется вручную.
+- Нужен свой аккаунт DSH и доступ на запись в `~/.dsh` (Windows:
+  `%USERPROFILE%\.dsh`).
 
-Скопируйте **всю папку** `aipilot-plugin` с рабочего компьютера, например:
+## 2. Windows
 
-```text
-C:\AI\aipilot-plugin
+### 2.1. DeepSeek Harness
+
+Установите официальную сборку DSH или запустите Web UI:
+
+```powershell
+npx @deepseek-ai/dsh web
 ```
 
-Можно передать по сети, через USB или архивом. Не копируйте только
-`index.js`/`client.js` — нужны также:
+Проверка:
 
-```text
-prompts/
-locale/
-docs/
-scripts/
-project-memory.js
-server.js
-cordis.patch.yml
-package.json
-icon.svg
+```powershell
+dsh --version
 ```
 
-Папка не содержит `node_modules`, поэтому копирование обычно занимает
-несколько мегабайт.
+Версия должна быть в диапазоне `>=0.2.2-rc.5 <0.3.0`. Ссылки:
+[репозиторий](https://github.com/deepseek-ai/deepseek-harness),
+[документация](https://deepseek-harness.github.io/deepseek-harness/),
+[релизы](https://github.com/deepseek-ai/deepseek-harness/releases).
 
-## 3. Установить плагин
+### 2.2. Git
+
+Через winget:
+
+```powershell
+winget install --id Git.Git -e --source winget
+```
+
+Или установщик с [git-scm.com/download/win](https://git-scm.com/download/win).
+Проверка:
+
+```powershell
+git --version
+```
+
+### 2.3. Node.js 24+ (опционально)
+
+Пропустите, если не запускаете тесты и общий сервер истории.
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS -e --source winget
+```
+
+Или установщик с [nodejs.org/en/download](https://nodejs.org/en/download).
+Проверка:
+
+```powershell
+node --version
+```
+
+### 2.4. Клонирование и путь плагина
+
+```powershell
+git clone https://github.com/lewka151/aipilot-harness.git $env:USERPROFILE\aipilot-harness
+```
+
+Каталог плагина:
+
+```text
+%USERPROFILE%\aipilot-harness\aipilot-plugin
+```
+
+## 3. Linux
+
+### 3.1. DeepSeek Harness
+
+Установите DSH по официальной инструкции. Для Web UI:
+
+```bash
+npx @deepseek-ai/dsh web
+```
+
+`npx` требует Node; если используете Desktop-сборку DSH, отдельный Node не нужен.
+Проверка:
+
+```bash
+dsh --version
+```
+
+### 3.2. Git
+
+Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install -y git
+```
+
+Fedora:
+
+```bash
+sudo dnf install -y git
+```
+
+Arch:
+
+```bash
+sudo pacman -S --needed git
+```
+
+Проверка:
+
+```bash
+git --version
+```
+
+### 3.3. Node.js 24+ (опционально)
+
+Debian/Ubuntu через NodeSource:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs
+```
+
+Fedora через NodeSource:
+
+```bash
+curl -fsSL https://rpm.nodesource.com/setup_24.x | sudo bash -
+sudo dnf install -y nodejs
+```
+
+Альтернатива — [nvm](https://github.com/nvm-sh/nvm):
+
+```bash
+nvm install 24
+nvm use 24
+```
+
+Проверка:
+
+```bash
+node --version
+```
+
+### 3.4. Клонирование и путь плагина
+
+```bash
+git clone https://github.com/lewka151/aipilot-harness.git ~/aipilot-harness
+```
+
+Каталог плагина:
+
+```text
+~/aipilot-harness/aipilot-plugin
+```
+
+## 4. macOS
+
+### 4.1. DeepSeek Harness
+
+Установите DSH по официальной инструкции или запустите Web UI:
+
+```bash
+npx @deepseek-ai/dsh web
+```
+
+Проверка:
+
+```bash
+dsh --version
+```
+
+### 4.2. Git
+
+Стандартные Command Line Tools:
+
+```bash
+xcode-select --install
+```
+
+Или Homebrew:
+
+```bash
+brew install git
+```
+
+Проверка:
+
+```bash
+git --version
+```
+
+### 4.3. Node.js 24+ (опционально)
+
+Homebrew:
+
+```bash
+brew install node
+```
+
+Или установщик с [nodejs.org/en/download](https://nodejs.org/en/download).
+Проверка:
+
+```bash
+node --version
+```
+
+### 4.4. Клонирование и путь плагина
+
+```bash
+git clone https://github.com/lewka151/aipilot-harness.git ~/aipilot-harness
+```
+
+Каталог плагина:
+
+```text
+~/aipilot-harness/aipilot-plugin
+```
+
+## 5. Подключение плагина
 
 ### Вариант A — через интерфейс (рекомендуется)
 
 1. Откройте DeepSeek Harness.
 2. Перейдите в **Plugins → Add plugin**.
-3. Укажите папку `C:\AI\aipilot-plugin`.
+3. Укажите каталог `aipilot-plugin` из клона.
 4. Убедитесь, что `@local/aipilot` появился в списке и включён.
-5. Перезапустите окно/сессию или обновите страницу.
+5. Перезапустите DSH или обновите страницу.
 
 ### Вариант B — через CLI
 
-CLI устанавливает пакет в профиль, но включение плагина всё равно проверьте
-в Plugin Manager:
+CLI устанавливает пакет в профиль, но включение проверьте в Plugin Manager:
 
-```powershell
-dsh plugin --profile desktop add C:\AI\aipilot-plugin
+```bash
+dsh plugin --profile desktop add <путь-к-aipilot-plugin>
 ```
 
-Web-поставка временно выключена и убрана из `main`; её файлы и документация
-сохранены в ветке Git `web-interface`. Устанавливайте Desktop-профиль.
+Примеры:
 
-Если после CLI плагин не появился в списке, установите его через
-**Plugins → Add plugin** или добавьте bundle `@local/aipilot` в профиль.
+```powershell
+# Windows
+dsh plugin --profile desktop add $env:USERPROFILE\aipilot-harness\aipilot-plugin
+```
 
-## 4. Включить AI Pilot
+```bash
+# Linux / macOS
+dsh plugin --profile desktop add ~/aipilot-harness/aipilot-plugin
+```
 
-1. Откройте сессию чата.
+Web-поставка AI Pilot временно выключена и убрана из `main`; её файлы сохранены
+в Git-ветке `web-interface`. Устанавливайте Desktop-профиль.
+
+## 6. Первый запуск и проверка
+
+1. Откройте сессию чата DSH.
 2. Нажмите кнопку AI Pilot в строке ввода.
 3. Выберите режим, например **Агент** или **Вёрстка**.
 4. Отправьте сообщение — оно станет первой задачей.
 
-Проверка:
+Проверьте:
 
-- над полем ввода появляется карточка активной задачи с чипами стадий и
-  шагов;
-- та же карточка с итоговой сводкой остаётся в конце ответа ассистента;
-- кнопка-шестерёнка справа открывает **Настройки AI Pilot**;
-- кнопка с часами слева открывает **Историю AI Pilot**.
+- над полем ввода появляется карточка активной задачи;
+- шестерёнка открывает **Настройки AI Pilot**;
+- часы в левом сайдбаре открывают **Историю AI Pilot**;
+- `dsh --version` в поддерживаемом диапазоне;
+- в Plugin Manager `@local/aipilot` включён.
 
-## 5. Настроить язык и инструкции
-
-- **Шестерёнка справа** → настройки режимов, язык, workflow, финальный
-  результат, память задачи.
-- **Settings → Plugins → AI Pilot** → язык по умолчанию, сервер истории,
-  IP/порт/токен, имя устройства.
-- Промпты и шаги можно переписать под свой проект; они хранятся в SQLite.
-
-## 6. Общий сервер истории (необязательно)
-
-Нужен, если несколько компьютеров должны видеть общую историю запросов
-AI Pilot.
-
-### 6.1. Запустить сервер
-
-На машине, где лежит `aipilot-plugin`:
+Опционально, при установленном Node 24+:
 
 ```bash
+cd aipilot-harness/aipilot-plugin
+node scripts/test-orchestrator.mjs
+```
+
+Должно пройти 47 тестов.
+
+## 7. Общий сервер истории (опционально)
+
+Нужен, если несколько компьютеров должны видеть общую историю запросов.
+Требуется Node 24+ на машине сервера.
+
+### 7.1. Запуск
+
+```bash
+cd aipilot-harness/aipilot-plugin
 node server.js --host 0.0.0.0 --port 8787 --token <секрет> --data /data/aipilot-server
 ```
 
-Сервер печатает путь к базе; сохраните токен: он понадобится на каждом
-клиенте. Если сервер запускается впервые без `--token`, он сгенерирует токен
-сам.
+Windows пример пути:
 
-### 6.2. Открыть порт
+```powershell
+node server.js --host 0.0.0.0 --port 8787 --token <секрет> --data C:\AI\aipilot-server
+```
 
-Разрешите входящий TCP 8787 в брандмауэре/security group сервера. Проверка с
-другого компьютера:
+Сервер печатает путь к базе. Сохраните токен: он понадобится на каждом клиенте.
+Если сервер запускается впервые без `--token`, он сгенерирует токен сам.
+
+### 7.2. Сеть
+
+Разрешите входящий TCP 8787 в брандмауэре/security group. Проверка с другого
+компьютера:
 
 ```bash
 curl http://<IP-сервера>:8787/v1/health
@@ -122,73 +326,51 @@ curl http://<IP-сервера>:8787/v1/health
 
 Должен вернуться JSON с `"ok": true`.
 
-### 6.3. Настроить каждый клиент
+### 7.3. Клиенты
 
-На каждом компьютере с Harness:
+На каждом компьютере с DSH:
 
 1. **Settings → Plugins → AI Pilot**.
 2. Включите **Shared history server**.
-3. Укажите:
-   - **host** — IP сервера, например `192.168.1.10` (не `localhost`, если
-     это другой компьютер);
-   - **port** — `8787`;
-   - **token** — токен сервера;
-   - **device name** — уникальное имя, например `home-pc`, `work-laptop`.
-4. Нажмите **Test connection**.
-5. Нажмите **Sync now**.
-6. Откройте **Историю AI Pilot** — там появятся записи с других устройств.
+3. Укажите host (IP сервера, не `localhost` с другого компьютера), port `8787`,
+   token и уникальное device name.
+4. Нажмите **Test connection**, затем **Sync now**.
+5. Откройте **Историю AI Pilot**.
 
-### 6.4. Что важно для нескольких компьютеров
+Не копируйте `aipilot.db` между компьютерами: это создаст одинаковый device id.
+Один и тот же токен используется на всех клиентах; записи идемпотентны по
+`request_id`.
 
-- У каждой установки должен быть свой `device name` и свой локальный
-  `device_id`; не копируйте `%USERPROFILE%\.dsh\aipilot\aipilot.db` между
-  компьютерами — это создаст одинаковый device id.
-- Один и тот же токен используется на всех клиентах.
-- Записи истории идемпотентны по `request_id`; повторная синхронизация не
-  создаёт дубликаты.
-- Для запусков используется lease: одинаковый `dedupe_key` не может
-  одновременно выполняться на двух устройствах.
-- Если сервер временно недоступен, локальная работа продолжается; история
-  синхронизируется позже.
-- Сервер не стоит открывать напрямую в интернет. Для внешнего доступа
-  используйте TLS/reverse proxy и не публикуйте базу.
+## 8. Где лежат данные
 
-## 7. Где лежат данные
+| Данные | Windows | Linux / macOS |
+|---|---|---|
+| Настройки, промпты, история | `%USERPROFILE%\.dsh\aipilot\aipilot.db` | `~/.dsh/aipilot/aipilot.db` |
+| Память проекта | `<project>\.aipilot\` | `<project>/.aipilot/` |
+| База сервера истории | `<data>\server.db` | `<data>/server.db` |
+| Конфигурация профиля | `%USERPROFILE%\.dsh\profiles\<profile>\package.json` | `~/.dsh/profiles/<profile>/package.json` |
 
-| Данные | Путь |
-|---|---|
-| Инструкции, настройки, история | `%USERPROFILE%\.dsh\aipilot\aipilot.db` |
-| Память проекта | `<проект>\.aipilot\memory.db` |
-| База сервера истории | `<data>\server.db`, путь задаётся `-Data`/`--data`; пример `C:\AI\aipilot-server\server.db` |
-| Конфигурация профиля | `%USERPROFILE%\.dsh\profiles\desktop\package.json` |
-
-Перед обновлением/переносом сделайте резервную копию этих файлов. Для
-переноса между компьютерами копируйте **модуль**, а не локальную БД, если
-хотите сохранить уникальные device id.
-
-## 8. Проверка установки
-
-- Plugin Manager показывает `@local/aipilot` включённым.
-- Кнопка AI Pilot есть в строке ввода.
-- Шестерёнка открывает настройки.
-- Часы в левом сайдбаре открывают историю.
-- В настройках видны режимы, язык, 10 шагов workflow и финальный результат.
-- Для сервера: `Test connection` успешен, `Sync now` подтягивает записи.
-- В БД есть `workflowVersion=2` и 10 шагов на каждый режим (для текущей
-  версии).
+Перед обновлением/переносом сделайте резервную копию. Не удаляйте локальную БД
+при обновлении, иначе пропадут инструкции и история.
 
 ## 9. Обновление
 
-1. Остановите лишние запуски Harness/сервера.
+1. Остановите лишние запуски DSH/сервера.
 2. Сделайте резервную копию локальной БД и `server.db`.
-3. Замените папку `aipilot-plugin` новой версией.
-4. Перезапустите Harness или нажмите Plugin Manager → Refresh.
-5. Обновите страницу (`Ctrl+R`).
-6. Проверьте настройки и историю.
+3. Обновите git-клон:
 
-Миграции БД выполняются при старте плагина. Не удаляйте
-`%USERPROFILE%\.dsh\aipilot\aipilot.db` при обновлении, иначе пропадут
-инструкции и история.
+   ```bash
+   cd aipilot-harness
+   git pull --ff-only origin main
+   ```
+
+   Или: **Настройки AI Pilot → Обновления → Проверить → Обновить**.
+4. Перезапустите DSH или нажмите Plugin Manager → Refresh.
+5. Обновите страницу.
+6. Проверьте настройки, историю и версию.
+
+Миграции БД выполняются при старте плагина. Если плагин установлен копией без
+`.git`, кнопка обновления покажет инструкцию вместо перезаписи файлов.
 
 ## 10. Частые проблемы
 
@@ -196,24 +378,27 @@ curl http://<IP-сервера>:8787/v1/health
 
 - Проверьте, что выбрана папка с `package.json` и `cordis.patch.yml`.
 - Проверьте версию DSH: `dsh --version`.
+- Если `dsh` не найден, Desktop-сборка могла не добавить CLI в `PATH`:
+  запустите `npx @deepseek-ai/dsh web` или откройте приложение DSH.
 - Посмотрите Plugin Manager → ошибки загрузки.
-- После установки обновите страницу или перезапустите Harness.
+- Обновите страницу или перезапустите DSH.
 
 ### Ошибка `node:sqlite` / база не создаётся
 
-Нужен Node 24 (встроенный runtime Harness подходит). Обновите DSH до
-совместимой версии. Проверьте права на `%USERPROFILE%\.dsh\aipilot`.
+- Нужен Node 24+ или совместимый runtime DSH.
+- Обновите DSH до версии из диапазона `>=0.2.2-rc.5 <0.3.0`.
+- Проверьте права на `~/.dsh/aipilot` (Windows: `%USERPROFILE%\.dsh\aipilot`).
 
 ### Шестерёнка не открывает настройки
 
-- Обновите страницу `Ctrl+R`.
+- Обновите страницу.
 - Убедитесь, что плагин активен.
 - Посмотрите ошибку в консоли браузера (`F12`).
 - Не устанавливайте одновременно старую версию `@local/dsh-orchestrator`.
 
 ### Сервер не отвечает
 
-- Проверьте, что сервер запущен и слушает `0.0.0.0:8787`.
+- Проверьте, что сервер слушает `0.0.0.0:8787`.
 - Проверьте брандмауэр и IP (не `127.0.0.1` с другого компьютера).
 - Сверьте токен.
 - Проверьте `http://<IP>:8787/v1/health`.
@@ -221,10 +406,10 @@ curl http://<IP-сервера>:8787/v1/health
 
 ### Дублируются запуски
 
-- На каждом компьютере должен быть свой `device name`.
-- Не копируйте локальную БД с одного компьютера на другой.
-- Lease действует ограниченное время; если задача зависла, дождитесь
-  освобождения или перезапустите сервер.
+- На каждом компьютере должен быть свой device name.
+- Не копируйте локальную БД между компьютерами.
+- Lease действует ограниченное время; дождитесь освобождения или перезапустите
+  сервер.
 - Проверьте, что все клиенты смотрят на один сервер и один токен.
 
 ## 11. Удаление
@@ -232,7 +417,7 @@ curl http://<IP-сервера>:8787/v1/health
 1. Отключите AI Pilot в Plugin Manager.
 2. Удалите пакет из профиля.
 3. При необходимости удалите данные:
-   - `%USERPROFILE%\.dsh\aipilot\`;
-   - `<проект>\.aipilot\`;
-   - каталог сервера `aipilot-server\`.
-4. Перезапустите Harness.
+   - Windows: `%USERPROFILE%\.dsh\aipilot\`, `<project>\.aipilot\`;
+   - Linux/macOS: `~/.dsh/aipilot/`, `<project>/.aipilot/`;
+   - каталог сервера `aipilot-server`.
+4. Перезапустите DSH.

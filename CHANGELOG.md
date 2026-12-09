@@ -3,6 +3,25 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.8.0
+
+- New **Project** mode for long-running projects: project library with
+  `PROJECT_DEFINITION.md`, `ARCHITECTURE.md`, `STAGE_PLAN.md` and
+  `OPERATION_MEMORY.md` under `.aipilot/project/`, optimistic version checks and
+  compact prompt injection in project mode only.
+- `project.init`, `project.get` and `project.save` tool actions; project
+  context is capped at 3 000 characters so short tasks do not pay the tokens.
+- Deterministic runbook for long tasks: ordered steps, one current step,
+  evidence required before completion, and `run.plan`/`run.next`/`run.complete`/
+  `run.block`/`run.status` actions. A final result requires a completed runbook.
+- Runbook artifacts are stored at `.aipilot/plans/<task>.runbook.json`; the
+  task card and Details window show runbook progress.
+- State schema v9 with backward-compatible migration from v5–v8.
+- Project-mode prompt distilled from Command Center ideas: Stage/Step/Gate,
+  L0–L3 context routing, finding dispositions, and token economy. The text is
+  original, not copied verbatim.
+- Root README and installation docs refreshed for Windows, Linux and macOS.
+
 ## 1.7.0
 
 - Unified Markdown rendering across the details, plan, report, digest and `.md`

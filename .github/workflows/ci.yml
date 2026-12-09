@@ -30,6 +30,8 @@ jobs:
           node --check client.js
           node --check index.js
           node --check project-memory.js
+          node --check project-library.js
+          node --check runbook.js
           node --check server.js
 
       - name: Orchestrator tests

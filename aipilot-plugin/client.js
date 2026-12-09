@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     // Agent is first on purpose: it is the default execution mode.
     const MODES = [
       { id: 'agent', key: 'mode.agent' },
+      { id: 'project', key: 'mode.project' },
       { id: 'architecture', key: 'mode.architecture' },
       { id: 'plan', key: 'mode.plan' },
       { id: 'review', key: 'mode.review' },
@@ -36,6 +37,7 @@ window.__ModuleLoader__.load({
       'mode.review': 'Review',
       'mode.layout': 'Layout',
       'mode.agent': 'Agent',
+      'mode.project': 'Project',
       'mode.off': 'No mode',
       'modes.label': 'AI Pilot mode',
       title: 'AI Pilot',
@@ -145,6 +147,10 @@ window.__ModuleLoader__.load({
       'detail.mode': 'Mode',
       'detail.status': 'Status',
       'detail.plan': 'Plan and progress',
+      'detail.project': 'Project library',
+      'detail.projectEmpty': 'Project library is not initialized.',
+      'detail.runbook': 'Deterministic runbook',
+      'detail.runbookEmpty': 'No runbook planned.',
       'detail.result': 'Result',
       'detail.files': 'Changed files',
       'detail.checks': 'Checks',
@@ -344,6 +350,7 @@ window.__ModuleLoader__.load({
       'mode.review': 'Ревью',
       'mode.layout': 'Вёрстка',
       'mode.agent': 'Агент',
+      'mode.project': 'Проект',
       'mode.off': 'Без режима',
       'modes.label': 'Режим AI Pilot',
       title: 'AI Pilot',
@@ -453,6 +460,10 @@ window.__ModuleLoader__.load({
       'detail.mode': 'Режим',
       'detail.status': 'Статус',
       'detail.plan': 'План и прогресс',
+      'detail.project': 'Проектная библиотека',
+      'detail.projectEmpty': 'Проектная библиотека не инициализирована.',
+      'detail.runbook': 'Детерминированный runbook',
+      'detail.runbookEmpty': 'Runbook ещё не создан.',
       'detail.result': 'Результат',
       'detail.files': 'Изменённые файлы',
       'detail.checks': 'Проверки',
@@ -1627,9 +1638,49 @@ window.__ModuleLoader__.load({
           at: text(item.at),
         })
       }
+      const projectSource = record(source.project)
+      const projectFiles = []
+      for (const row of Array.isArray(projectSource.files) ? projectSource.files : []) {
+        const item = record(row)
+        const name = text(item.name)
+        if (name === '') continue
+        projectFiles.push({ name, chars: number(item.chars) })
+      }
+      const project = {
+        available: projectSource.available === true,
+        version: number(projectSource.version),
+        updatedAt: text(projectSource.updatedAt),
+        files: projectFiles,
+        totalChars: number(projectSource.totalChars),
+      }
+      const runbookSource = record(source.runbook)
+      const runbookSteps = []
+      for (const row of Array.isArray(runbookSource.steps) ? runbookSource.steps : []) {
+        const item = record(row)
+        const title = text(item.title)
+        if (title === '') continue
+        runbookSteps.push({
+          index: number(item.index),
+          title,
+          status: ['pending', 'active', 'done', 'blocked'].includes(item.status) ? item.status : 'pending',
+          evidence: text(item.evidence),
+          checks: Array.isArray(item.checks) ? item.checks.map(value => text(value)).filter(Boolean) : [],
+        })
+      }
+      const runbook = runbookSteps.length === 0
+        ? null
+        : {
+            title: text(runbookSource.title),
+            status: ['active', 'done', 'blocked'].includes(runbookSource.status) ? runbookSource.status : 'active',
+            current: number(runbookSource.current),
+            total: number(runbookSource.total) || runbookSteps.length,
+            steps: runbookSteps,
+          }
       const optionalNumber = (item) => (item === null || item === undefined ? null : number(item))
       return {
         steps: { plan, workflow },
+        project,
+        runbook,
         prompts: {
           assembled: text(promptsSource.assembled),
           modeRows,
@@ -2043,6 +2094,10 @@ window.__ModuleLoader__.load({
           (phaseLabel === '' ? stageLabel : phaseLabel)
             + ' · ' + t('current.plan') + ': ' + planDone + '/' + planTotalValue
             + ' · ' + t('current.steps') + ': ' + stepText
+            + (task.runbook === null || task.runbook === undefined
+                ? ''
+                : ' · runbook: ' + Math.min(Number(task.runbook.current) + 1, Number(task.runbook.total))
+                  + '/' + task.runbook.total)
             + (task.status === 'done' ? '' : ' · ' + t('current.stage') + ': ' + phaseIndex + '/' + phaseTotal)),
         task.runState === 'error' || task.runState === 'stopped'
           ? h('span', { className: 'dsh-aipilot-message-trace-error', role: 'alert' },
@@ -2050,7 +2105,7 @@ window.__ModuleLoader__.load({
           : (task.status === 'done' && summaryText !== ''
               ? h('span', { className: 'dsh-aipilot-message-trace-summary' }, summaryText)
               : null),
-        mode === 'agent' && planTotalValue > 0 && task.status !== 'done'
+        (mode === 'agent' || mode === 'project') && planTotalValue > 0 && task.status !== 'done'
           ? h('span', {
               className: 'dsh-aipilot-message-trace-gate',
               'data-state': planConfirmed ? gateStateName : 'waiting',
@@ -3490,6 +3545,30 @@ window.__ModuleLoader__.load({
                 (step.kind === '' ? 'step' : step.kind) + ' · ' + (step.title === '' ? '—' : workflowStepTitle(step.title, t))
                   + (step.enabled ? '' : ' · off')),
               step.body === '' ? null : h('pre', { className: 'dsh-aipilot-preview' }, step.body))))),
+        detail === null ? null : h('section', { className: 'dsh-aipilot-section' },
+          h('h3', null, t('detail.project')),
+          detail.project.available
+            ? h('div', null,
+                h('p', { className: 'dsh-aipilot-preview-line' },
+                  'v' + detail.project.version + ' · ' + detail.project.totalChars + ' ' + t('detail.chars')),
+                h('ul', null, detail.project.files.map(file => h('li', { key: file.name },
+                  file.name + ' · ' + file.chars + ' ' + t('detail.chars')))))
+            : h('p', { className: 'dsh-aipilot-empty' }, t('detail.projectEmpty'))),
+        detail === null ? null : h('section', { className: 'dsh-aipilot-section' },
+          h('h3', null, t('detail.runbook')),
+          detail.runbook === null
+            ? h('p', { className: 'dsh-aipilot-empty' }, t('detail.runbookEmpty'))
+            : h('div', null,
+                h('p', { className: 'dsh-aipilot-preview-line' },
+                  detail.runbook.status + ' · ' + Math.min(detail.runbook.current + 1, detail.runbook.total)
+                    + '/' + detail.runbook.total + (detail.runbook.title === '' ? '' : ' · ' + detail.runbook.title)),
+                h('ol', { className: 'dsh-aipilot-detail-steps' }, detail.runbook.steps.map(step => h('li', {
+                    key: 'run-' + step.index,
+                    'data-state': step.status === 'done' ? 'done' : step.status === 'active' ? 'current' : 'pending',
+                  },
+                  h('span', { className: 'dsh-aipilot-detail-step-index' }, String(step.index).padStart(2, '0')),
+                  h('span', null, step.title + ' · ' + step.status),
+                  step.evidence === '' ? null : h('pre', { className: 'dsh-aipilot-preview' }, step.evidence)))))),
         promptInfo === null ? null : h('section', { className: 'dsh-aipilot-section' },
           h('h3', null, t('detail.prompts')),
           h('details', { className: 'dsh-aipilot-detail-fold' },

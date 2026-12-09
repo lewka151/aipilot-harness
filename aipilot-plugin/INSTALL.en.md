@@ -1,112 +1,425 @@
-# Installing AI Pilot on another computer
+# Full AI Pilot installation: Windows, Linux, macOS
 
-AI Pilot (formerly orchestrator) is a ready-to-copy DeepSeek Harness plugin
-(`@local/aipilot`). It has no build step and no npm dependencies. Copy the whole
-`aipilot-plugin` folder.
+AI Pilot (`@local/aipilot`) is a ready-to-use DeepSeek Harness plugin. It has
+**no `npm install`, build step, or separate npm dependencies**: it is a directory
+with `index.js`, `client.js`, `server.js`, prompts, and settings.
 
-## Requirements
+This guide covers the full installation: DSH, Git, optional Node.js 24+, cloning
+the repository, and adding the plugin.
 
-- DeepSeek Harness `0.2.2-rc.5` or a compatible version in
-  `>=0.2.2-rc.5 <0.3.0`.
-- Node.js 24 for CLI/server use (the Desktop app embeds a compatible runtime).
-- Write access to `%USERPROFILE%\.dsh` (or `$DSH_HOME`).
-- One reachable AI Pilot server computer for shared history (optional).
+## 1. Dependencies
 
-## Copy and install
+| Dependency | Version | Purpose | Link |
+|---|---|---|---|
+| **DeepSeek Harness** | `>=0.2.2-rc.5 <0.3.0` | host application and AI Pilot runtime | [GitHub](https://github.com/deepseek-ai/deepseek-harness) · [docs](https://deepseek-harness.github.io/deepseek-harness/) |
+| **Git** | current | clone and update the repository | [git-scm.com/downloads](https://git-scm.com/downloads) |
+| **Node.js** | **24+**, optional | tests and the shared history server only | [nodejs.org/en/download](https://nodejs.org/en/download) |
 
-1. Copy the whole `aipilot-plugin` folder, for example to
-   `C:\AI\aipilot-plugin`.
-2. In Harness open **Plugins → Add plugin** and select that folder.
-3. Confirm that `@local/aipilot` is enabled.
-4. Refresh the page or restart Harness.
+**Important:**
 
-CLI alternative (installs the package in the profile; verify activation in
-Plugin Manager):
+- AI Pilot runs on the DSH runtime; a separate Node is not required for the
+  plugin itself.
+- Node 24+ is needed only for `node scripts/test-orchestrator.mjs` and
+  `node server.js`.
+- If DSH itself is installed through `npx` or from source, Node is required for
+  DSH. That is a DSH requirement, not an AI Pilot runtime requirement.
+- Git is needed for `git clone` and updates. A copy without `.git` can be updated
+  manually.
+- Use your own DSH account and have write access to `~/.dsh`
+  (Windows: `%USERPROFILE%\.dsh`).
+
+## 2. Windows
+
+### 2.1. DeepSeek Harness
+
+Install the official DSH build or start the Web UI:
 
 ```powershell
-dsh plugin --profile desktop add C:\AI\aipilot-plugin
+npx @deepseek-ai/dsh web
 ```
 
-The web delivery is temporarily turned off and removed from `main`; its files
-and documentation are preserved in the `web-interface` Git branch. Install the
-Desktop profile.
+Verify:
 
-## First run
+```powershell
+dsh --version
+```
 
-- Open a chat session and click the AI Pilot button in the composer.
-- Choose a mode and send a message; it becomes the first task.
-- The gear on the right opens **AI Pilot settings**.
-- The clock button in the left sidebar opens **AI Pilot history**.
-- Settings → Plugins → AI Pilot contains language, server, host, port, token,
-  and device name.
+The version must satisfy `>=0.2.2-rc.5 <0.3.0`. Links:
+[repository](https://github.com/deepseek-ai/deepseek-harness),
+[docs](https://deepseek-harness.github.io/deepseek-harness/),
+[releases](https://github.com/deepseek-ai/deepseek-harness/releases).
 
-## Shared history server (optional)
+### 2.2. Git
 
-On one server computer, run:
+Using winget:
+
+```powershell
+winget install --id Git.Git -e --source winget
+```
+
+Or the installer from [git-scm.com/download/win](https://git-scm.com/download/win).
+Verify:
+
+```powershell
+git --version
+```
+
+### 2.3. Node.js 24+ (optional)
+
+Skip this if you do not run tests or the shared history server.
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS -e --source winget
+```
+
+Or the installer from [nodejs.org/en/download](https://nodejs.org/en/download).
+Verify:
+
+```powershell
+node --version
+```
+
+### 2.4. Clone and plugin path
+
+```powershell
+git clone https://github.com/lewka151/aipilot-harness.git $env:USERPROFILE\aipilot-harness
+```
+
+Plugin directory:
+
+```text
+%USERPROFILE%\aipilot-harness\aipilot-plugin
+```
+
+## 3. Linux
+
+### 3.1. DeepSeek Harness
+
+Install DSH using the official instructions. For the Web UI:
 
 ```bash
+npx @deepseek-ai/dsh web
+```
+
+`npx` requires Node. If you use a DSH Desktop build, a separate Node is not
+needed. Verify:
+
+```bash
+dsh --version
+```
+
+### 3.2. Git
+
+Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install -y git
+```
+
+Fedora:
+
+```bash
+sudo dnf install -y git
+```
+
+Arch:
+
+```bash
+sudo pacman -S --needed git
+```
+
+Verify:
+
+```bash
+git --version
+```
+
+### 3.3. Node.js 24+ (optional)
+
+Debian/Ubuntu via NodeSource:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs
+```
+
+Fedora via NodeSource:
+
+```bash
+curl -fsSL https://rpm.nodesource.com/setup_24.x | sudo bash -
+sudo dnf install -y nodejs
+```
+
+Alternative — [nvm](https://github.com/nvm-sh/nvm):
+
+```bash
+nvm install 24
+nvm use 24
+```
+
+Verify:
+
+```bash
+node --version
+```
+
+### 3.4. Clone and plugin path
+
+```bash
+git clone https://github.com/lewka151/aipilot-harness.git ~/aipilot-harness
+```
+
+Plugin directory:
+
+```text
+~/aipilot-harness/aipilot-plugin
+```
+
+## 4. macOS
+
+### 4.1. DeepSeek Harness
+
+Install DSH using the official instructions or start the Web UI:
+
+```bash
+npx @deepseek-ai/dsh web
+```
+
+Verify:
+
+```bash
+dsh --version
+```
+
+### 4.2. Git
+
+Command Line Tools:
+
+```bash
+xcode-select --install
+```
+
+Or Homebrew:
+
+```bash
+brew install git
+```
+
+Verify:
+
+```bash
+git --version
+```
+
+### 4.3. Node.js 24+ (optional)
+
+Homebrew:
+
+```bash
+brew install node
+```
+
+Or the installer from [nodejs.org/en/download](https://nodejs.org/en/download).
+Verify:
+
+```bash
+node --version
+```
+
+### 4.4. Clone and plugin path
+
+```bash
+git clone https://github.com/lewka151/aipilot-harness.git ~/aipilot-harness
+```
+
+Plugin directory:
+
+```text
+~/aipilot-harness/aipilot-plugin
+```
+
+## 5. Add the plugin
+
+### Option A — UI (recommended)
+
+1. Open DeepSeek Harness.
+2. Go to **Plugins → Add plugin**.
+3. Select the `aipilot-plugin` directory from the clone.
+4. Confirm that `@local/aipilot` is listed and enabled.
+5. Restart DSH or refresh the page.
+
+### Option B — CLI
+
+The CLI installs the package into the profile; verify activation in Plugin
+Manager:
+
+```bash
+dsh plugin --profile desktop add <path-to-aipilot-plugin>
+```
+
+Examples:
+
+```powershell
+# Windows
+dsh plugin --profile desktop add $env:USERPROFILE\aipilot-harness\aipilot-plugin
+```
+
+```bash
+# Linux / macOS
+dsh plugin --profile desktop add ~/aipilot-harness/aipilot-plugin
+```
+
+The AI Pilot web delivery is temporarily disabled and removed from `main`; its
+files are preserved in the `web-interface` Git branch. Install the Desktop
+profile.
+
+## 6. First run and verification
+
+1. Open a DSH chat session.
+2. Click the AI Pilot button in the composer.
+3. Choose a mode, for example **Agent** or **Layout**.
+4. Send a message; it becomes the first task.
+
+Verify:
+
+- the active task card appears above the composer;
+- the gear opens **AI Pilot settings**;
+- the clock in the left sidebar opens **AI Pilot history**;
+- `dsh --version` is in the supported range;
+- `@local/aipilot` is enabled in Plugin Manager.
+
+Optional, with Node 24+:
+
+```bash
+cd aipilot-harness/aipilot-plugin
+node scripts/test-orchestrator.mjs
+```
+
+All 47 tests should pass.
+
+## 7. Shared history server (optional)
+
+Use it when several computers must see the same AI Pilot request history. Node
+24+ is required on the server machine.
+
+### 7.1. Start
+
+```bash
+cd aipilot-harness/aipilot-plugin
 node server.js --host 0.0.0.0 --port 8787 --token <secret> --data /data/aipilot-server
 ```
 
-Allow TCP port 8787 in the firewall. Verify from another computer:
+Windows example:
+
+```powershell
+node server.js --host 0.0.0.0 --port 8787 --token <secret> --data C:\AI\aipilot-server
+```
+
+The server prints the database path. Keep the token: every client needs it. If
+the server starts without `--token`, it generates one.
+
+### 7.2. Network
+
+Allow inbound TCP 8787 in the firewall/security group. Verify from another
+computer:
 
 ```bash
 curl http://<server-ip>:8787/v1/health
 ```
 
-On every Harness computer, open **Settings → Plugins → AI Pilot**:
+The response must contain `"ok": true`.
 
-- enable shared history;
-- host: server IP (not `localhost` from another machine);
-- port: `8787`;
-- token: the same token;
-- device name: unique per computer;
-- click **Test connection**, then **Sync now**.
+### 7.3. Clients
 
-Each installation must keep its own local `device_id`. Do **not** copy
-`%USERPROFILE%\.dsh\aipilot\aipilot.db` between computers. History entries are
-idempotent by `request_id`; short leases prevent the same `dedupe_key` from
-running on two devices at once.
+On every DSH computer:
 
-## Data locations
+1. **Settings → Plugins → AI Pilot**.
+2. Enable **Shared history server**.
+3. Set host (server IP, not `localhost` from another machine), port `8787`,
+   token, and a unique device name.
+4. Click **Test connection**, then **Sync now**.
+5. Open **AI Pilot history**.
 
-| Data | Path |
-|---|---|
-| Instructions/settings/history | `%USERPROFILE%\.dsh\aipilot\aipilot.db` |
-| Project memory | `<project>\.aipilot\memory.db` |
-| Server history | `<data>\server.db` (set with `-Data`/`--data`) |
-| Profile config | `%USERPROFILE%\.dsh\profiles\<profile>\package.json` |
+Do not copy `aipilot.db` between computers: it creates the same device id. Use
+the same token on all clients; history entries are idempotent by `request_id`.
+
+## 8. Data locations
+
+| Data | Windows | Linux / macOS |
+|---|---|---|
+| Settings, prompts, history | `%USERPROFILE%\.dsh\aipilot\aipilot.db` | `~/.dsh/aipilot/aipilot.db` |
+| Project memory | `<project>\.aipilot\` | `<project>/.aipilot/` |
+| Server history DB | `<data>\server.db` | `<data>/server.db` |
+| Profile config | `%USERPROFILE%\.dsh\profiles\<profile>\package.json` | `~/.dsh/profiles/<profile>/package.json` |
 
 Back up these files before upgrades. Keep the local database when updating.
 
-## Verify
+## 9. Update
 
-- `@local/aipilot` is active in Plugin Manager.
-- AI Pilot button, gear, and history button are visible.
-- Settings shows modes, language, 10 workflow steps, final result.
-- Server `Test connection` succeeds and Sync pulls shared history.
-- The local DB has `workflowVersion=2` and 10 steps per mode.
+1. Stop extra DSH/server runs.
+2. Back up the local database and `server.db`.
+3. Update the git clone:
 
-## Update
+   ```bash
+   cd aipilot-harness
+   git pull --ff-only origin main
+   ```
 
-Back up the local database and server database, replace the plugin folder,
-restart/refresh Harness, and refresh the page. Database migrations run at plugin
-startup. Do not delete the existing AI Pilot database.
+   Or use **AI Pilot settings → Updates → Check → Update**.
+4. Restart DSH or click Plugin Manager → Refresh.
+5. Refresh the page.
+6. Check settings, history, and version.
 
-## Troubleshooting
+Database migrations run at plugin startup. A copy without `.git` shows manual
+update instructions instead of overwriting files.
 
-- **Plugin missing** — select the folder containing `package.json` and
-  `cordis.patch.yml`; check the DSH version; refresh/restart.
-- **`node:sqlite` error** — use Node 24 / a compatible DSH build.
-- **Gear does not open** — refresh with `Ctrl+R`, check the browser console,
-  ensure the old `@local/dsh-orchestrator` is not installed.
-- **Server unreachable** — check process, firewall, IP, port, token, and
-  `/v1/health`.
-- **Duplicate runs** — unique device names, one server/token, do not clone the
-  local DB; wait for the lease TTL or restart the server.
+## 10. Troubleshooting
 
-## Uninstall
+### Plugin is missing
 
-Disable/remove the plugin in Plugin Manager. Optionally remove
-`%USERPROFILE%\.dsh\aipilot\`, `<project>\.aipilot\`, and the server data
-directory, then restart Harness.
+- Select the directory containing `package.json` and `cordis.patch.yml`.
+- Check the DSH version: `dsh --version`.
+- If `dsh` is not found, the Desktop build may not have added the CLI to `PATH`:
+  run `npx @deepseek-ai/dsh web` or open the DSH application.
+- Check Plugin Manager loading errors.
+- Refresh the page or restart DSH.
+
+### `node:sqlite` error / database is not created
+
+- Use Node 24+ or a compatible DSH runtime.
+- Update DSH to a version in `>=0.2.2-rc.5 <0.3.0`.
+- Check write access to `~/.dsh/aipilot` (Windows:
+  `%USERPROFILE%\.dsh\aipilot`).
+
+### Gear does not open settings
+
+- Refresh the page.
+- Make sure the plugin is active.
+- Check the browser console (`F12`).
+- Do not install the old `@local/dsh-orchestrator` at the same time.
+
+### Server is unreachable
+
+- Check that the server listens on `0.0.0.0:8787`.
+- Check the firewall and IP (not `127.0.0.1` from another computer).
+- Verify the token.
+- Check `http://<IP>:8787/v1/health`.
+- Port busy? Use another port and update clients.
+
+### Duplicate runs
+
+- Use a unique device name on every computer.
+- Do not copy the local database between computers.
+- The lease has a TTL; wait or restart the server.
+- Make sure all clients use one server and one token.
+
+## 11. Uninstall
+
+1. Disable AI Pilot in Plugin Manager.
+2. Remove the package from the profile.
+3. Optionally remove data:
+   - Windows: `%USERPROFILE%\.dsh\aipilot\`, `<project>\.aipilot\`;
+   - Linux/macOS: `~/.dsh/aipilot/`, `<project>/.aipilot/`;
+   - server data directory `aipilot-server`.
+4. Restart DSH.

@@ -46,6 +46,21 @@ import {
   parseSemver,
   packageVersion,
 } from '../index.js'
+import {
+  initProjectLibrary,
+  PROJECT_FILES,
+  projectPromptText,
+  readProjectLibrary,
+  saveProjectFile,
+} from '../project-library.js'
+import {
+  blockRunbook,
+  completeRunbookStep,
+  createRunbook,
+  nextRunbookStep,
+  runbookPromptText,
+  runbookView,
+} from '../runbook.js'
 
 const tmpRoot = join(process.cwd(), '.aipilot-test-tmp')
 rmSync(tmpRoot, { recursive: true, force: true })
@@ -97,9 +112,9 @@ try {
     assert.equal(parseCommand('auto-all on').action.enabled, true)
 
     const migrated = aipilotProjection.stateSchema.parse({ ...state, version: 7, autoAll: undefined })
-    assert.equal(migrated.version, 8)
+    assert.equal(migrated.version, 9)
     assert.equal(migrated.autoAll, false)
-    assert.equal(aipilotProjection.stateVersion, 8)
+    assert.equal(aipilotProjection.stateVersion, 9)
   })
 
   await test('phase start/plan/review/progress/done', () => {
@@ -172,8 +187,9 @@ try {
     }]
     state.activeTaskId = 't1'
     const parsed = aipilotProjection.stateSchema.parse({ ...state, version: 5 })
-    assert.equal(parsed.version, 8)
+    assert.equal(parsed.version, 9)
     assert.equal(parsed.autoAll, false)
+    assert.equal(parsed.tasks[0].runbook ?? null, null)
     const migrated = aipilotProjection.apply(parsed, { type: 'noop', time: 1 })
     assert.equal(migrated.tasks[0].confirmedStep, 0)
     assert.equal(migrated.tasks[0].planConfirmedAt, null)
@@ -225,6 +241,14 @@ try {
       memory: { text: 'memory' },
       report: { text: 'report' },
       result: { summary: 'done' },
+      'project.init': {},
+      'project.get': { projectFile: 'STAGE_PLAN.md' },
+      'project.save': { projectFile: 'ARCHITECTURE.md', text: '# Architecture', expectedVersion: 1 },
+      'run.plan': { steps: [{ title: 'one' }] },
+      'run.next': {},
+      'run.complete': { runStep: 1, evidence: 'test passed' },
+      'run.block': { reason: 'blocked' },
+      'run.status': {},
     }
     for (const action of AI_PILOT_TOOL_ACTIONS) {
       assert.ok(argsByAction[action] !== undefined, `missing args for ${action}`)
@@ -1329,6 +1353,132 @@ Turn the request and findings into an executable plan.
     assert.match(client, /'settings\.updates\.apply'/)
     assert.match(client, /const updateSection =/)
     assert.match(client, /updateSection,/)
+  })
+
+  await test('project library is versioned, bounded, and path-safe', () => {
+    const dir = join(tmpRoot, 'project-library')
+    mkdirSync(dir, { recursive: true })
+    const initialized = initProjectLibrary(dir)
+    assert.equal(initialized.version, 1)
+    assert.equal(initialized.created, PROJECT_FILES.length)
+    for (const name of PROJECT_FILES) {
+      assert.ok(existsSync(join(dir, '.aipilot', 'project', name)), name)
+    }
+    const first = readProjectLibrary(dir)
+    assert.equal(first.available, true)
+    assert.equal(first.version, 1)
+    assert.match(first.text, /Project definition/)
+    assert.match(first.text, /Operation memory/)
+
+    const saved = saveProjectFile(
+      dir,
+      'PROJECT_DEFINITION.md',
+      '# Project definition\n\nPurpose: deterministic project memory',
+      1,
+    )
+    assert.equal(saved.version, 2)
+    assert.match(readProjectLibrary(dir, { file: 'PROJECT_DEFINITION.md' }).text, /deterministic project memory/)
+    assert.throws(
+      () => saveProjectFile(dir, 'ARCHITECTURE.md', '# stale write', 1),
+      /project library changed/,
+    )
+    assert.throws(
+      () => saveProjectFile(dir, '../outside.md', '# nope', 2),
+      /project file must be one of/,
+    )
+    assert.throws(
+      () => saveProjectFile(dir, 'ARCHITECTURE.md', 'x'.repeat(20001), 2),
+      /too large/,
+    )
+
+    const capped = readProjectLibrary(dir, { maxChars: 200 })
+    assert.ok(capped.text.length <= 200, String(capped.text.length))
+    assert.ok(projectPromptText(dir, 200).length <= 200)
+
+    const parsed = parseToolArgs({
+      action: 'project.save',
+      projectFile: 'ARCHITECTURE.md',
+      text: '# Architecture\n\nCurrent state: tested',
+      expectedVersion: 2,
+    })
+    assert.equal(parsed.ok, true)
+    assert.equal(parsed.action.kind, 'project.save')
+    assert.equal(parsed.action.expectedVersion, 2)
+    assert.equal(parseToolArgs({ action: 'project.get', projectFile: 'STAGE_PLAN.md' }).action.file, 'STAGE_PLAN.md')
+    assert.equal(parseToolArgs({ action: 'project.init' }).action.kind, 'project.init')
+  })
+
+  await test('project mode uses project context and interactive gates', () => {
+    const parsedMode = parseCommand('mode project')
+    assert.equal(parsedMode.ok, true)
+    assert.equal(parsedMode.action.mode, 'project')
+    let state = aipilotProjection.init()
+    state = reduce(state, { kind: 'mode', mode: 'project' })
+    state = reduce(state, { kind: 'add', title: 'long project' })
+    state = reduce(state, { kind: 'start', id: 't1' })
+    state = reduce(state, { kind: 'plan', text: '1. one\n2. two' })
+    assert.equal(state.tasks[0].stage, 'review')
+    state = reduce(state, { kind: 'review', approved: true })
+    assert.equal(state.tasks[0].stage, 'executing')
+    assert.equal(planAutoApproves({ ...state, autoAll: true, autoApprove: true }), true)
+    const withProject = promptText(state, {
+      base: 'base',
+      modeText: 'project mode rules',
+      projectText: 'PROJECT_DEFINITION: long project',
+    })
+    assert.match(withProject, /### Project library/)
+    assert.match(withProject, /long project/)
+    assert.match(withProject, /project mode/)
+    const withoutProject = promptText(state, { base: 'base', modeText: 'project mode rules' })
+    assert.doesNotMatch(withoutProject, /### Project library/)
+  })
+
+  await test('runbook enforces order, evidence, and state v9', () => {
+    const runbook = createRunbook('release', [
+      { title: 'inspect', checks: ['git status'] },
+      { title: 'implement', checks: ['tests'] },
+    ])
+    assert.equal(runbook.status, 'active')
+    assert.equal(runbook.steps.length, 2)
+    assert.throws(() => completeRunbookStep(runbook, 1, 'wrong step', []), /current step 1/)
+    assert.throws(() => completeRunbookStep(runbook, 0, '', []), /needs evidence/)
+    const first = nextRunbookStep(runbook)
+    assert.equal(first.step.status, 'active')
+    const completed = completeRunbookStep(first.runbook, 0, 'git status clean', ['git status'])
+    assert.equal(completed.runbook.current, 1)
+    assert.equal(completed.done, false)
+    assert.equal(completed.runbook.steps[0].status, 'done')
+    assert.equal(completed.runbook.steps[0].evidence, 'git status clean')
+    const done = completeRunbookStep(completed.runbook, 1, '44 tests passed', ['node test'])
+    assert.equal(done.done, true)
+    assert.equal(done.runbook.status, 'done')
+    assert.match(runbookPromptText(done.runbook, 1200), /runbook is complete/i)
+    const blocked = blockRunbook(runbook, 'waiting for credentials')
+    assert.equal(blocked.status, 'blocked')
+    assert.equal(blocked.steps[0].status, 'blocked')
+    assert.equal(runbookView(done.runbook).total, 2)
+
+    let state = aipilotProjection.init()
+    state = reduce(state, { kind: 'mode', mode: 'project' })
+    state = reduce(state, { kind: 'add', title: 'long run' })
+    state = reduce(state, { kind: 'start', id: 't1' })
+    state = reduce(state, { kind: 'plan', text: '1. one\n2. two' })
+    state = reduce(state, { kind: 'review', approved: true })
+    assert.equal(aipilotProjection.stateVersion, 9)
+    assert.equal(aipilotProjection.stateSchema.parse({ ...state, version: 8 }).version, 9)
+    state = reduce(state, {
+      kind: 'run.plan',
+      title: 'execution',
+      steps: [{ title: 'inspect' }, { title: 'implement' }],
+    })
+    assert.equal(state.tasks[0].runbook.steps.length, 2)
+    state = reduce(state, { kind: 'run.next' })
+    assert.equal(state.tasks[0].runbook.steps[0].status, 'active')
+    state = reduce(state, { kind: 'run.complete', index: 0, evidence: 'done', checks: ['test'] })
+    assert.equal(state.tasks[0].runbook.current, 1)
+    state = reduce(state, { kind: 'run.complete', index: 1, evidence: 'done 2', checks: ['test'] })
+    assert.equal(state.tasks[0].runbook.status, 'done')
+    assert.equal(aipilotProjection.wire.view(state).tasks[0].runbook.status, 'done')
   })
 
   await test('server security hardening and package metadata', () => {
