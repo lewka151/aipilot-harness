@@ -45,6 +45,8 @@ import {
   compareSemver,
   parseSemver,
   packageVersion,
+  DEFAULT_NOTES,
+  notesPromptText,
 } from '../index.js'
 import {
   initProjectLibrary,
@@ -1622,6 +1624,23 @@ Turn the request and findings into an executable plan.
     assert.equal(pkg.repository.url, 'https://github.com/lewka151/aipilot-harness.git')
     assert.equal(pkg.repository.directory, 'aipilot-plugin')
     assert.equal(typeof pkg.scripts.test, 'string')
+  })
+
+  await test('notes base prompt names the root folder and MCP server', () => {
+    const text = notesPromptText(DEFAULT_NOTES)
+    assert.match(text, /### Notes base/)
+    assert.match(text, /`ai pilot\//)
+    assert.match(text, /mcp__notediscovery__\*/)
+    assert.match(text, /\[\[Folder\/Note\]\]/)
+    assert.match(text, /00_Оглавление\.md/)
+    assert.match(text, /База знаний\//)
+    assert.equal(notesPromptText({ ...DEFAULT_NOTES, enabled: false }), '')
+    assert.equal(notesPromptText({ ...DEFAULT_NOTES, server: '' }), '')
+    assert.equal(notesPromptText({ ...DEFAULT_NOTES, root: '   ' }), '')
+    const custom = notesPromptText({ enabled: true, server: 'notes-x', root: '/team notes/' })
+    assert.match(custom, /`team notes\//)
+    assert.match(custom, /mcp__notes-x__\*/)
+    assert.doesNotMatch(custom, /ai pilot/)
   })
 
   console.log(`\n${passed} tests passed`)

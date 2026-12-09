@@ -127,6 +127,43 @@ const DEFAULT_FINAL_RESULT = {
   requireChecks: true,
 }
 
+/**
+ * The durable notes base: `ai pilot` is the agent's root folder inside a
+ * NoteDiscovery vault, reached through one MCP server. The vault root itself is
+ * never changed; these values only tell the agent where its own notes live.
+ */
+export const DEFAULT_NOTES = {
+  enabled: true,
+  server: 'notediscovery',
+  root: 'ai pilot',
+}
+
+/** Whether a notes base is configured and usable. */
+export function notesEnabled(notes) {
+  return notes?.enabled === true
+    && String(notes.server ?? '').trim() !== ''
+    && String(notes.root ?? '').trim() !== ''
+}
+
+/** Prompt section describing the NoteDiscovery notes base and its rules. */
+export function notesPromptText(notes) {
+  if (!notesEnabled(notes)) return ''
+  const server = String(notes.server).trim()
+  const root = String(notes.root).trim().replace(/^\/+|\/+$/g, '')
+  return [
+    '### Notes base',
+    `Durable notes live in NoteDiscovery, folder \`${root}/\`, reached through the MCP tools \`mcp__${server}__*\` `
+      + '(list_notes, get_note, search_notes, create_note, edit_note, append_to_note, move_note, delete_note, ...).',
+    `That folder is the agent's root: read anywhere in the vault, but create and edit only inside \`${root}/\`; `
+      + 'delete, move, or mass-rewrite notes only after the user confirms.',
+    `Start at \`${root}/00_Оглавление.md\`; put a new topic in \`${root}/База знаний/\` and register it in that section's `
+      + `Индекс note, and record a significant action in \`${root}/Журнал/\`.`,
+    'Link notes as `[[Note name]]`: links by name resolve, `[[Folder/Note]]` does not.',
+    'Never write passwords, tokens, or API keys into notes — only credential reference names.',
+    'If the MCP tools are missing or a call fails, say so plainly; never invent note content or claim a note was written.',
+  ].join('\n')
+}
+
 /** Host services this plugin needs before it may activate. */
 export const inject = ['tools', 'systemPrompt', 'sessionProjections']
 
@@ -765,6 +802,17 @@ function getMemorySettings(db) {
     maxChars: Math.max(300, Math.min(50000, Number.isFinite(Number(stored.maxChars)) ? Number(stored.maxChars) : 4000)),
     maxPromptTokens: Math.max(1000, Math.min(32000, Number.isFinite(Number(stored.maxPromptTokens)) ? Number(stored.maxPromptTokens) : 6000)),
     chunkLimit: Math.max(1, Math.min(8, Number.isFinite(Number(stored.chunkLimit)) ? Number(stored.chunkLimit) : 3)),
+  }
+}
+
+function getNotesSettings(db) {
+  const stored = getSetting(db, 'notes', DEFAULT_NOTES)
+  const server = String(stored.server ?? DEFAULT_NOTES.server).trim()
+  const root = String(stored.root ?? DEFAULT_NOTES.root).trim()
+  return {
+    enabled: stored.enabled !== false && server !== '' && root !== '',
+    server: server === '' ? DEFAULT_NOTES.server : server,
+    root: root === '' ? DEFAULT_NOTES.root : root,
   }
 }
 
@@ -5308,6 +5356,26 @@ export async function apply(ctx) {
       } catch (error) {
         ctx.logger.warn('AI Pilot: prompt assembly skipped after a database error: %o', error)
         return promptText(state, { base: prompts.base })
+      }
+    },
+  })
+
+  // The notes base is part of the AI Pilot contract: it is advertised only
+  // while AI Pilot is on, so an idle profile costs no prompt tokens.
+  ctx.systemPrompt.section({
+    name: 'aipilot:notes',
+    order: PROMPT_ORDER + 1,
+    interpolate: false,
+    text: (context) => {
+      const agent = context.agent
+      if (agent === undefined) return ''
+      try {
+        const state = handle.stateOf(agent.session)
+        if (!state.active) return ''
+        return notesPromptText(getNotesSettings(db))
+      } catch (error) {
+        ctx.logger.warn('AI Pilot: notes prompt skipped after a database error: %o', error)
+        return ''
       }
     },
   })

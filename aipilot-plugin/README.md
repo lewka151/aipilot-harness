@@ -170,6 +170,42 @@ is read-only (`project.save`/`project.init` are rejected). The web delivery is
 local to the running Windows Harness, so Ubuntu Docker is not used: it cannot
 see the local projects and would require a tunnel anyway.
 
+## Notes base (NoteDiscovery)
+
+AI Pilot can keep a durable notes base in a self-hosted
+[NoteDiscovery](https://github.com/gamosoft/NoteDiscovery) vault. While AI Pilot
+is active, the system prompt carries a **Notes base** section that names the
+folder, the MCP server, and the write rules, so the agent stores decisions,
+instructions, and references where they survive the session.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `notes.enabled` | `true` | Include the section; `false` silences it |
+| `notes.server` | `notediscovery` | MCP server name; tools are `mcp__<server>__*` |
+| `notes.root` | `ai pilot` | Vault folder that is the agent's root |
+
+The values live in the plugin's SQLite `settings` table under the `notes` key, so
+a deployment can override them without touching code:
+
+```json
+{ "enabled": true, "server": "notediscovery", "root": "ai pilot" }
+```
+
+The vault root itself is never changed: `ai pilot/` is the agent's root, while
+the rest of the vault stays readable and visible in NoteDiscovery. The section
+tells the agent to:
+
+- read anywhere in the vault, but create and edit only inside the configured folder;
+- start at `00_Оглавление.md`, register new topics in `База знаний/Индекс`, and
+  record significant actions in `Журнал`;
+- link notes as `[[Note name]]` — NoteDiscovery resolves links by name, so
+  `[[Folder/Note]]` does not create a graph edge;
+- never write passwords, tokens, or API keys into notes, and report an MCP
+  failure instead of inventing note content.
+
+Connect the server first: `MCP_ENABLED=true` and an API key on NoteDiscovery, then
+an MCP entry named after `notes.server` (`dsh-mcp-client` or `mcp-manager`).
+
 ## Development
 
 No build step. The package has a Host half (`index.js`), a browser module
