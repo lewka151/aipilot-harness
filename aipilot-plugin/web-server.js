@@ -404,6 +404,28 @@ function upstreamPath(target, requestUrl) {
   return `${base}${requestUrl.startsWith('/') ? requestUrl : `/${requestUrl}`}`
 }
 
+function proxyRequestHeaders(req, target, config, cookie) {
+  const headers = { ...req.headers }
+  delete headers.host
+  headers.host = target.host
+  headers['accept-encoding'] = 'identity'
+  if (typeof headers.origin === 'string' && headers.origin !== '') headers.origin = target.origin
+  if (typeof headers.referer === 'string' && headers.referer !== '') {
+    try {
+      const referer = new URL(headers.referer)
+      headers.referer = `${target.origin}${referer.pathname}${referer.search}`
+    } catch {
+      headers.referer = target.origin
+    }
+  }
+  headers.cookie = cookie
+  if (config.trustProxy === true) {
+    headers['x-forwarded-proto'] = String(req.headers['x-forwarded-proto'] ?? 'http')
+    headers['x-forwarded-for'] = String(req.headers['x-forwarded-for'] ?? '')
+  }
+  return headers
+}
+
 export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstrapAuth, version = '' }) {
   let config = normalizeWebConfig(typeof readConfig === 'function' ? readConfig() : {})
   let server = null
@@ -540,6 +562,12 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
   }
 
   function proxyHttp(req, res) {
+    res.on('error', () => {})
+    req.on('error', () => {})
+    req.on('aborted', () => {
+      try { req.destroy() } catch {}
+      try { res.destroy() } catch {}
+    })
     const origin = typeof targetOrigin === 'function' ? targetOrigin() : String(targetOrigin ?? '')
     let target
     try {
@@ -548,15 +576,7 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
       sendText(res, 502, 'AI Pilot web: DSH origin is unavailable')
       return
     }
-    const headers = { ...req.headers }
-    delete headers.host
-    headers.host = target.host
-    headers['accept-encoding'] = 'identity'
-    headers.cookie = upstreamCookies(req.headers.cookie)
-    if (config.trustProxy === true) {
-      headers['x-forwarded-proto'] = String(req.headers['x-forwarded-proto'] ?? 'http')
-      headers['x-forwarded-for'] = String(req.headers['x-forwarded-for'] ?? clientIp(req))
-    }
+    const headers = proxyRequestHeaders(req, target, config, upstreamCookies(req.headers.cookie))
     const transport = target.protocol === 'https:' ? https : http
     const upstream = transport.request({
       protocol: target.protocol,
@@ -566,6 +586,11 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
       path: upstreamPath(target, req.url),
       headers,
     }, (upstreamResponse) => {
+      upstreamResponse.on('error', () => {
+        if (!res.headersSent) sendText(res, 502, 'AI Pilot web: upstream response failed')
+        else res.destroy()
+      })
+      upstreamResponse.on('aborted', () => { res.destroy() })
       const responseHeaders = { ...upstreamResponse.headers }
       if (typeof responseHeaders.location === 'string') {
         responseHeaders.location = rewriteLocation(responseHeaders.location, req)
@@ -597,10 +622,6 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
         res.writeHead(upstreamResponse.statusCode ?? 502, responseHeaders)
         res.end(body)
       })
-      upstreamResponse.on('error', () => {
-        if (!res.headersSent) sendText(res, 502, 'AI Pilot web: upstream response failed')
-        else res.destroy()
-      })
     })
     upstream.on('error', (error) => {
       if (!res.headersSent) {
@@ -609,12 +630,17 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
         res.destroy()
       }
     })
+    req.on('aborted', () => {
+      try { upstream.destroy() } catch {}
+    })
     req.pipe(upstream)
   }
 
   function proxyUpgrade(req, socket, head) {
+    socket.on('error', () => {})
+    socket.on('close', () => sockets.delete(socket))
     if (!isAuthed(req)) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+      try { socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n') } catch {}
       socket.destroy()
       return
     }
@@ -623,14 +649,11 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
     try {
       target = new URL(origin)
     } catch {
-      socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
+      try { socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n') } catch {}
       socket.destroy()
       return
     }
-    const headers = { ...req.headers }
-    delete headers.host
-    headers.host = target.host
-    headers.cookie = upstreamCookies(req.headers.cookie)
+    const headers = proxyRequestHeaders(req, target, config, upstreamCookies(req.headers.cookie))
     headers.connection = 'Upgrade'
     headers.upgrade = req.headers.upgrade ?? 'websocket'
     const transport = target.protocol === 'https:' ? https : http
@@ -643,36 +666,40 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
       headers,
     })
     upstream.on('upgrade', (upstreamResponse, upstreamSocket, upstreamHead) => {
+      upstreamSocket.on('error', () => socket.destroy())
+      socket.on('error', () => upstreamSocket.destroy())
       const lines = [`HTTP/1.1 ${upstreamResponse.statusCode ?? 101} ${upstreamResponse.statusMessage ?? 'Switching Protocols'}`]
       for (let index = 0; index < upstreamResponse.rawHeaders.length; index += 2) {
         lines.push(`${upstreamResponse.rawHeaders[index]}: ${upstreamResponse.rawHeaders[index + 1]}`)
       }
-      socket.write(`${lines.join('\r\n')}\r\n\r\n`)
-      if (upstreamHead.length > 0) socket.write(upstreamHead)
-      if (head.length > 0) upstreamSocket.write(head)
+      try { socket.write(`${lines.join('\r\n')}\r\n\r\n`) } catch { upstreamSocket.destroy(); return }
+      try {
+        if (upstreamHead.length > 0) socket.write(upstreamHead)
+        if (head.length > 0) upstreamSocket.write(head)
+      } catch { socket.destroy(); upstreamSocket.destroy(); return }
       upstreamSocket.pipe(socket)
       socket.pipe(upstreamSocket)
-      upstreamSocket.on('error', () => socket.destroy())
-      socket.on('error', () => upstreamSocket.destroy())
       sockets.add(socket)
-      socket.on('close', () => sockets.delete(socket))
     })
     upstream.on('response', (upstreamResponse) => {
       const lines = [`HTTP/1.1 ${upstreamResponse.statusCode ?? 502} ${upstreamResponse.statusMessage ?? 'Bad Gateway'}`]
       for (let index = 0; index < upstreamResponse.rawHeaders.length; index += 2) {
         lines.push(`${upstreamResponse.rawHeaders[index]}: ${upstreamResponse.rawHeaders[index + 1]}`)
       }
-      socket.write(`${lines.join('\r\n')}\r\n\r\n`)
+      try { socket.write(`${lines.join('\r\n')}\r\n\r\n`) } catch { socket.destroy(); return }
+      upstreamResponse.on('error', () => socket.destroy())
       upstreamResponse.pipe(socket)
     })
     upstream.on('error', () => {
-      socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
+      try { socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n') } catch {}
       socket.destroy()
     })
-    upstream.end()
+    try { upstream.end() } catch { socket.destroy() }
   }
 
   async function handler(req, res) {
+    res.on('error', () => {})
+    req.on('error', () => {})
     try {
       const url = new URL(req.url ?? '/', 'http://placeholder')
       if (url.pathname === WEB_HEALTH_PATH) {
@@ -741,9 +768,12 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
     const next = http.createServer((req, res) => { void handler(req, res) })
     next.on('connection', (socket) => {
       sockets.add(socket)
+      socket.on('error', () => {})
       socket.on('close', () => sockets.delete(socket))
     })
-    next.on('upgrade', (req, socket, head) => proxyUpgrade(req, socket, head))
+    next.on('upgrade', (req, socket, head) => {
+      try { proxyUpgrade(req, socket, head) } catch { socket.destroy() }
+    })
     next.on('clientError', (error, socket) => {
       if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
       void error

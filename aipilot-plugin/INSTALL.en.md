@@ -296,7 +296,7 @@ cd aipilot-harness/aipilot-plugin
 node scripts/test-orchestrator.mjs
 ```
 
-All 50 orchestrator tests and 35 web-access tests should pass.
+All 50 orchestrator tests and 39 web-access tests should pass.
 
 ## 7. Shared history server (optional)
 

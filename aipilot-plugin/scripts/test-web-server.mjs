@@ -67,9 +67,20 @@ function rawUpgrade(port, cookie) {
 }
 
 const target = http.createServer((req, res) => {
+  if (req.url.startsWith('/slow')) {
+    setTimeout(() => {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.end('slow')
+    }, 300)
+    return
+  }
+  if (req.url.startsWith('/reset')) {
+    req.socket.destroy()
+    return
+  }
   if (req.url.startsWith('/api')) {
     res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ ok: true, path: req.url, cookie: req.headers.cookie ?? '' }))
+    res.end(JSON.stringify({ ok: true, path: req.url, cookie: req.headers.cookie ?? '', origin: req.headers.origin ?? '' }))
     return
   }
   res.writeHead(200, {
@@ -164,11 +175,22 @@ const cssText = await css.text()
 ok('web CSS hides AI Pilot settings', cssText.includes('.dsh-aipilot-tool-btn{display:none'))
 ok('web CSS includes mobile rules', cssText.includes('@media (max-width:760px)'))
 
-const api = await fetch(`http://127.0.0.1:${port}/api?x=1`, { headers: { cookie } })
+const api = await fetch(`http://127.0.0.1:${port}/api?x=1`, { headers: { cookie, origin: `http://127.0.0.1:${port}` } })
 const apiJson = await json(api)
 ok('API proxy preserves query and method', api.status === 200 && apiJson.path === '/api?x=1')
 ok('API proxy forwards cookies', apiJson.cookie.includes('aipilot_web_session='))
 ok('API proxy forwards the DSH auth cookie', apiJson.cookie.includes('dsh-auth-test=seed'))
+ok('API proxy rewrites Origin to the DSH authority', apiJson.origin === targetOrigin)
+
+const controller = new AbortController()
+const slow = fetch(`http://127.0.0.1:${port}/slow`, { headers: { cookie }, signal: controller.signal }).catch(() => null)
+setTimeout(() => controller.abort(), 40)
+await slow
+await new Promise(resolve => setTimeout(resolve, 500))
+ok('client abort does not crash the proxy', (await fetch(`http://127.0.0.1:${port}/__aipilot/health`)).status === 200)
+const reset = await fetch(`http://127.0.0.1:${port}/reset`, { headers: { cookie } }).catch(() => null)
+ok('upstream reset returns a controlled failure', reset === null || reset.status === 502)
+ok('upstream reset does not crash the proxy', (await fetch(`http://127.0.0.1:${port}/__aipilot/health`)).status === 200)
 
 const unchanged = await manager.save({ ...stored, password: '' })
 ok('saving unchanged settings does not restart the listener', unchanged.startedAt === enabled.startedAt)

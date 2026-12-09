@@ -3,6 +3,18 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.10.1
+
+- **Web proxy stability:** client aborts, upstream resets and WebSocket socket
+  errors no longer escape as uncaught host exceptions. Regression tests cover
+  abort, reset and upgrade paths.
+- **Authority rewrite:** proxied `Origin` and `Referer` now match the live DSH
+  origin, so `/aipilot/api` from port 3331 returns 200 instead of 403.
+- **Web settings fields:** inputs use an explicit column layout and full-width
+  style, remain editable while settings load, and Enable validates the password,
+  saves the draft credentials/settings and then starts the server.
+- 50 orchestrator and 39 web-server tests.
+
 ## 1.10.0
 
 - **Login-protected web access:** AI Pilot can serve the native DSH Web UI on

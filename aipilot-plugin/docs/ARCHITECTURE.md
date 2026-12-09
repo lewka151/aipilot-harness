@@ -145,7 +145,9 @@ HMAC session cookie, login rate limit. To reach the native UI, the proxy calls
 `connection.authenticatedUrl(origin)` once per start, exchanges the process
 token for the DSH `dsh-auth-*` cookie, and forwards that cookie upstream while
 keeping its own session cookie on port 3331. It proxies HTTP and the
-`/api/remote.mux` WebSocket upgrade.
+`/api/remote.mux` WebSocket upgrade. `Origin`/`Referer` are rewritten to the
+DSH authority so Connection trust checks pass; client aborts, upstream resets
+and socket errors are consumed instead of becoming host exceptions.
 
 `access=local` binds `127.0.0.1`; `lan` and `internet` bind `0.0.0.0`.
 `publicUrl` and `trustProxy` support HTTPS behind a reverse proxy; the tunnel,

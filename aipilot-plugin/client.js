@@ -4384,23 +4384,28 @@ window.__ModuleLoader__.load({
       if (!open) return null
       const urls = Array.isArray(info?.urls) ? info.urls : []
       const primaryUrl = urls[0] ?? ''
-      const disabled = busy !== ''
+      const loading = busy === 'load'
+      const disabled = busy === 'save' || busy === 'toggle'
+
+      const savePayload = () => {
+        const payload = {
+          username: draft.username,
+          port: Number(draft.port) || 3331,
+          access: draft.access,
+          publicUrl: draft.publicUrl,
+          trustProxy: draft.trustProxy === true,
+          sessionHours: Number(draft.sessionHours) || 12,
+        }
+        if (draft.password !== '') payload.password = draft.password
+        return payload
+      }
 
       const save = async () => {
         setBusy('save')
         setError('')
         setNotice('')
         try {
-          const payload = {
-            username: draft.username,
-            port: Number(draft.port) || 3331,
-            access: draft.access,
-            publicUrl: draft.publicUrl,
-            trustProxy: draft.trustProxy === true,
-            sessionHours: Number(draft.sessionHours) || 12,
-          }
-          if (draft.password !== '') payload.password = draft.password
-          const data = await requestApi('web.save', payload)
+          const data = await requestApi('web.save', savePayload())
           apply(data?.web ?? null)
           setNotice(t('web.saved'))
         } catch (saveError) {
@@ -4411,11 +4416,20 @@ window.__ModuleLoader__.load({
       }
 
       const toggle = async () => {
+        const enable = info?.running !== true
+        if (enable && info?.hasPassword !== true && draft.password === '') {
+          setError(t('web.needPassword'))
+          return
+        }
         setBusy('toggle')
         setError('')
         setNotice('')
         try {
-          const data = await requestApi('web.setEnabled', { enabled: info?.running !== true })
+          if (enable) {
+            const saved = await requestApi('web.save', savePayload())
+            apply(saved?.web ?? null)
+          }
+          const data = await requestApi('web.setEnabled', { enabled: enable })
           apply(data?.web ?? null)
         } catch (toggleError) {
           setError(reasonMessage(toggleError))
@@ -4434,8 +4448,13 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const field = (label, control) => h('label', { className: 'dsh-aipilot-web-field' },
-        h('span', null, label), control)
+      const field = (label, control) => h('label', {
+        className: 'dsh-aipilot-web-field',
+        style: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flex: '1 1 180px' },
+      },
+        h('span', { style: { fontWeight: 600 } }, label), control)
+
+      const inputStyle = { width: '100%', boxSizing: 'border-box' }
 
       return h(AipilotOverlayDialog, {
         title: t('web.title'),
@@ -4458,12 +4477,12 @@ window.__ModuleLoader__.load({
             ? h('span', { className: 'dsh-aipilot-label' }, t('web.noUrl'))
             : urls.map(url => h('a', { key: url, href: url, target: '_blank', rel: 'noreferrer' }, url)),
           primaryUrl === '' ? null : h('button', { type: 'button', className: 'dsh-aipilot-btn', onClick: copy }, t('web.copy'))),
-        busy === 'load' ? h('p', { className: 'dsh-aipilot-empty' }, t('web.loading')) : null,
-        error === '' ? null : h('p', { className: 'dsh-aipilot-error', role: 'alert' }, t('web.error') + ': ' + error),
+        loading ? h('p', { className: 'dsh-aipilot-empty' }, t('web.loading')) : null,        error === '' ? null : h('p', { className: 'dsh-aipilot-error', role: 'alert' }, t('web.error') + ': ' + error),
         notice === '' ? null : h('p', { className: 'dsh-aipilot-preview-line', role: 'status' }, notice),
-        h('div', { className: 'dsh-aipilot-web-grid' },
+        h('div', { className: 'dsh-aipilot-web-grid', style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
           field(t('web.username'), h('input', {
             className: 'dsh-aipilot-input',
+            style: inputStyle,
             value: draft.username,
             autoComplete: 'username',
             disabled,
@@ -4471,6 +4490,7 @@ window.__ModuleLoader__.load({
           })),
           field(t('web.password'), h('input', {
             className: 'dsh-aipilot-input',
+            style: inputStyle,
             type: 'password',
             value: draft.password,
             placeholder: info?.hasPassword === true ? '••••••••' : t('web.passwordHint'),
@@ -4480,6 +4500,7 @@ window.__ModuleLoader__.load({
           })),
           field(t('web.port'), h('input', {
             className: 'dsh-aipilot-input',
+            style: inputStyle,
             type: 'number',
             min: 1024,
             max: 65535,
@@ -4489,6 +4510,7 @@ window.__ModuleLoader__.load({
           })),
           field(t('web.access'), h('select', {
             className: 'dsh-aipilot-input',
+            style: inputStyle,
             value: draft.access,
             disabled,
             onChange: event => setDraft(previous => ({ ...previous, access: event.target.value })),
@@ -4498,6 +4520,7 @@ window.__ModuleLoader__.load({
             h('option', { value: 'internet' }, t('web.access.internet')))),
           field(t('web.publicUrl'), h('input', {
             className: 'dsh-aipilot-input',
+            style: inputStyle,
             type: 'url',
             value: draft.publicUrl,
             placeholder: 'https://pilot.example.com',
@@ -4513,13 +4536,13 @@ window.__ModuleLoader__.load({
         h('p', { className: 'dsh-aipilot-section-hint' }, t('web.passwordHint')),
         draft.access === 'internet' ? h('p', { className: 'dsh-aipilot-web-warn' }, t('web.internetWarn')) : null,
         h('div', { className: 'dsh-aipilot-row-actions' },
-          h('button', { type: 'button', className: 'dsh-aipilot-btn', disabled, onClick: load }, t('web.refresh')),
-          h('button', { type: 'button', className: 'dsh-aipilot-btn', 'data-kind': 'primary', disabled, onClick: save }, t('web.save')),
+          h('button', { type: 'button', className: 'dsh-aipilot-btn', disabled: busy !== '', onClick: load }, t('web.refresh')),
+          h('button', { type: 'button', className: 'dsh-aipilot-btn', 'data-kind': 'primary', disabled: busy !== '', onClick: save }, t('web.save')),
           h('button', {
             type: 'button',
             className: 'dsh-aipilot-btn',
             'data-kind': info?.running === true ? 'danger' : 'primary',
-            disabled: disabled || (info?.hasPassword !== true && info?.running !== true),
+            disabled: busy !== '',
             onClick: toggle,
           }, info?.running === true ? t('web.disable') : t('web.enable')))))
     }
