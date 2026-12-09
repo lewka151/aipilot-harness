@@ -4107,7 +4107,7 @@ window.__ModuleLoader__.load({
         const onOpen = (event) => {
           const sessionId = typeof event?.detail?.sessionId === 'string' ? event.detail.sessionId : ''
           setOpenState({ open: true, sessionId })
-          if (sessionId !== '') load(sessionId)
+          load(sessionId)
         }
         window.addEventListener('aipilot:memory-open', onOpen)
         return () => window.removeEventListener('aipilot:memory-open', onOpen)

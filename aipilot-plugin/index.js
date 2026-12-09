@@ -4727,6 +4727,17 @@ export function buildTaskDetail(input) {
   }
 }
 
+function liveSessionForMemory(options, sessionId) {
+  const sessions = options?.sessions
+  if (typeof sessions?.get === 'function' && sessionId !== '') {
+    return sessions.get(sessionId)
+  }
+  if (typeof sessions?.list !== 'function') return undefined
+  const list = sessions.list()
+  if (!Array.isArray(list)) return undefined
+  return list.find(session => session?.header?.cwd !== undefined && session.header.cwd !== '') ?? list[0]
+}
+
 function handleAipilotApi(db, req, res, options = {}) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { ok: false, error: 'POST required' })
@@ -5002,18 +5013,16 @@ function handleAipilotApi(db, req, res, options = {}) {
         return
       }
       if (action === 'project.init') {
-        if (sessionId === '') throw new Error('sessionId is required')
-        const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
-        if (session === undefined) throw new Error('the session is not live; open it again to initialize project memory')
+        const session = liveSessionForMemory(options, sessionId)
+        if (session === undefined) throw new Error('no live session with a workspace; open a chat first')
         const cwd = session.header?.cwd
         if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
         sendJson(res, 200, { ok: true, project: initProjectLibrary(cwd) })
         return
       }
       if (action === 'project.get') {
-        if (sessionId === '') throw new Error('sessionId is required')
-        const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
-        if (session === undefined) throw new Error('the session is not live; open it again to inspect project memory')
+        const session = liveSessionForMemory(options, sessionId)
+        if (session === undefined) throw new Error('no live session with a workspace; open a chat first')
         const cwd = session.header?.cwd
         if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
         const library = readProjectLibrary(cwd, {
@@ -5035,9 +5044,8 @@ function handleAipilotApi(db, req, res, options = {}) {
         return
       }
       if (action === 'project.save') {
-        if (sessionId === '') throw new Error('sessionId is required')
-        const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
-        if (session === undefined) throw new Error('the session is not live; open it again to save project memory')
+        const session = liveSessionForMemory(options, sessionId)
+        if (session === undefined) throw new Error('no live session with a workspace; open a chat first')
         const cwd = session.header?.cwd
         if (cwd === undefined || cwd === '') throw new Error('the active session has no workspace directory')
         const saved = saveProjectFile(

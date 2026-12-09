@@ -3,6 +3,12 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.9.1
+
+- The Memory window resolves the live session automatically when the sidebar
+  action does not provide a session id; `project.get/save/init` also work without
+  an explicit session id while a workspace is live.
+
 ## 1.9.0
 
 - **Adaptive depth:** AI Pilot records `quick`, `standard`, `deep`, or `epic`
