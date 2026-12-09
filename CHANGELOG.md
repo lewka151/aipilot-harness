@@ -3,6 +3,11 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.9.2
+
+- Update checks append a cache-busting query to the GitHub raw package URL, so
+  a CDN-cached `package.json` cannot hide a newer published version.
+
 ## 1.9.1
 
 - The Memory window resolves the live session automatically when the sidebar

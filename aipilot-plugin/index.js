@@ -72,7 +72,7 @@ const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
 const PROMPTS_DIR = join(PLUGIN_DIR, 'prompts')
 const UPDATE_REPO = 'lewka151/aipilot-harness'
 const UPDATE_BRANCH = 'main'
-const UPDATE_RAW_URL = `https://raw.githubusercontent.com/${UPDATE_REPO}/${UPDATE_BRANCH}/aipilot-plugin/package.json`
+const UPDATE_RAW_URL = `https://github.com/${UPDATE_REPO}/raw/refs/heads/${UPDATE_BRANCH}/aipilot-plugin/package.json`
 const UPDATE_CLONE_URL = `https://github.com/${UPDATE_REPO}.git`
 const DATA_DIR = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'aipilot')
 const DB_PATH = join(DATA_DIR, 'aipilot.db')
@@ -932,7 +932,7 @@ export async function updateCheck() {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 12000)
   try {
-    const response = await fetch(UPDATE_RAW_URL, {
+    const response = await fetch(`${UPDATE_RAW_URL}?cache=${Date.now()}`, {
       signal: controller.signal,
       headers: { 'user-agent': 'aipilot-updater', 'cache-control': 'no-cache' },
     })
