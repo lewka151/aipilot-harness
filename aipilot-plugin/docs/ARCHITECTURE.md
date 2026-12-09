@@ -138,7 +138,10 @@ the `ctx.inject(['webServer','connection'])` fiber, so it uses
 `webServer.getOrigin()` instead of a hard-coded port. The host registers
 `web.get`, `web.save`, and `web.setEnabled`; `config.get` carries the public
 status. The proxy starts with the plugin when `enabled=true` and stops on
-disable or plugin dispose.
+disable or plugin dispose. Web requests carry `x-aipilot-web:1`; the host
+rejects `web.*` and `project.save/init` for them and omits `config.get.web`.
+The HTML also sets `window.__AIPILOT_WEB__`, so the client hides web settings
+and makes project memory read-only.
 
 The browser login is independent of the DSH account: scrypt password hash,
 HMAC session cookie, login rate limit. To reach the native UI, the proxy calls
@@ -152,8 +155,10 @@ and socket errors are consumed instead of becoming host exceptions.
 `access=local` binds `127.0.0.1`; `lan` and `internet` bind `0.0.0.0`.
 `publicUrl` and `trustProxy` support HTTPS behind a reverse proxy; the tunnel,
 DNS and router are external. The HTML response gets one same-origin stylesheet:
-it hides `.dsh-aipilot-tool-btn` (AI Pilot settings) and adds mobile/safe-area
-rules, while native projects, chats, questions and AI Pilot modes remain.
+it hides `.dsh-aipilot-tool-btn` (AI Pilot settings) and the web entry, and adds
+mobile/safe-area rules; native projects, chats, questions and AI Pilot modes
+remain. Internet mode binds `0.0.0.0` and accepts plain HTTP; the firewall and
+router/NAT must allow inbound TCP 3331.
 
 ## 6. Инструменты и guard
 

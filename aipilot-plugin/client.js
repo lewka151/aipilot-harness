@@ -203,6 +203,7 @@ window.__ModuleLoader__.load({
       'memory.saved': 'Saved',
       'memory.error': 'Memory request failed',
       'memory.init': 'Initialize memory',
+      'memory.readOnly': 'Read-only in the web version.',
       'web.button': 'Web',
       'web.title': 'Web server',
       'web.open': 'Open web server settings',
@@ -233,7 +234,7 @@ window.__ModuleLoader__.load({
       'web.copied': 'Link copied',
       'web.openLink': 'Open',
       'web.needPassword': 'Set a password before enabling the web server.',
-      'web.internetWarn': 'Internet mode binds 0.0.0.0. Use HTTPS (Cloudflare Tunnel, Caddy, nginx) and a strong password; do not expose plain HTTP to the internet.',
+      'web.internetWarn': 'Internet mode binds 0.0.0.0 and allows plain HTTP. Traffic is not encrypted: use a strong password, and prefer HTTPS when available.',
       'web.target': 'DSH origin',
       'web.noUrl': 'No URL yet',
       'web.refresh': 'Refresh',
@@ -566,6 +567,7 @@ window.__ModuleLoader__.load({
       'memory.saved': 'Сохранено',
       'memory.error': 'Ошибка запроса памяти',
       'memory.init': 'Инициализировать память',
+      'memory.readOnly': 'Только просмотр в веб-версии.',
       'web.button': 'Веб',
       'web.title': 'Веб-сервер',
       'web.open': 'Открыть настройки веб-сервера',
@@ -596,7 +598,7 @@ window.__ModuleLoader__.load({
       'web.copied': 'Ссылка скопирована',
       'web.openLink': 'Открыть',
       'web.needPassword': 'Задайте пароль перед включением веб-сервера.',
-      'web.internetWarn': 'Интернет-режим слушает 0.0.0.0. Используйте HTTPS (Cloudflare Tunnel, Caddy, nginx) и сильный пароль; не выставляйте простой HTTP в интернет.',
+      'web.internetWarn': 'Интернет-режим слушает 0.0.0.0 и разрешает простой HTTP. Трафик не шифруется: используйте сильный пароль; HTTPS предпочтителен, если доступен.',
       'web.target': 'Origin DSH',
       'web.noUrl': 'URL пока нет',
       'web.refresh': 'Обновить',
@@ -3324,7 +3326,7 @@ window.__ModuleLoader__.load({
             }))))
 
       const webInfo = config?.web ?? null
-      const webSection = config === null ? null : h('section', { key: 'web', className: 'dsh-aipilot-section' },
+      const webSection = config === null || window.__AIPILOT_WEB__ === true ? null : h('section', { key: 'web', className: 'dsh-aipilot-section' },
         sectionHead(t('settings.web'), t('settings.web.hint')),
         h('div', {
           className: 'dsh-aipilot-web-status',
@@ -4199,7 +4201,7 @@ window.__ModuleLoader__.load({
     function AipilotWebButton({ t }) {
       return h('button', {
         type: 'button',
-        className: 'dsh-aipilot-sidebar-btn dsh-aipilot-sidebar-icon',
+        className: 'dsh-aipilot-sidebar-btn dsh-aipilot-sidebar-icon dsh-aipilot-web-entry',
         title: t('web.open'),
         'aria-label': t('web.open'),
         onClick: () => window.dispatchEvent(new CustomEvent('aipilot:web-open')),
@@ -4208,6 +4210,7 @@ window.__ModuleLoader__.load({
     }
 
     function AipilotMemoryOverlay({ t }) {
+      const readOnly = window.__AIPILOT_WEB__ === true
       const [openState, setOpenState] = React.useState({ open: false, sessionId: '' })
       const [project, setProject] = React.useState(null)
       const [selected, setSelected] = React.useState('')
@@ -4298,6 +4301,7 @@ window.__ModuleLoader__.load({
         notice === '' ? null : h('p', { className: 'dsh-aipilot-preview-line' }, notice),
         project?.available === true
           ? h('div', null,
+              readOnly ? h('p', { className: 'dsh-aipilot-preview-line' }, t('memory.readOnly')) : null,
               h('div', { className: 'dsh-aipilot-memory-tabs' }, files.map(file => h('button', {
                 key: file.name,
                 type: 'button',
@@ -4308,10 +4312,11 @@ window.__ModuleLoader__.load({
               h('textarea', {
                 className: 'dsh-aipilot-input dsh-aipilot-memory-editor',
                 value: draft,
+                readOnly,
                 spellCheck: false,
                 onChange: event => setDraft(event.target.value),
               }),
-              h('div', { className: 'dsh-aipilot-memory-actions' },
+              readOnly ? null : h('div', { className: 'dsh-aipilot-memory-actions' },
                 h('button', {
                   type: 'button',
                   className: 'dsh-aipilot-btn',
@@ -4321,7 +4326,7 @@ window.__ModuleLoader__.load({
                 }, t('memory.save'))))
           : h('div', null,
               h('p', { className: 'dsh-aipilot-empty' }, t('memory.empty')),
-              h('button', {
+              readOnly ? null : h('button', {
                 type: 'button',
                 className: 'dsh-aipilot-btn',
                 disabled: busy || openState.sessionId === '',
@@ -4375,6 +4380,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         const onOpen = () => {
+          if (window.__AIPILOT_WEB__ === true) return
           setOpen(true)
           setNotice('')
           load()

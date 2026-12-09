@@ -86,16 +86,18 @@ characters, then press **Enable**.
 
 - **This computer** — `127.0.0.1:3331`.
 - **Local network** — `0.0.0.0:3331`; a phone opens `http://<LAN-IP>:3331`.
-- **Internet** — also `0.0.0.0`, but only behind an HTTPS tunnel or reverse
-  proxy; enable "trust X-Forwarded-Proto". The tunnel, DNS and router are
-  configured separately.
+- **Internet** — also `0.0.0.0`, and plain HTTP is allowed; traffic is not
+  encrypted. Add a reverse proxy and enable "trust X-Forwarded-Proto" for
+  HTTPS. The tunnel, DNS, router and firewall are configured separately.
 
 Port 3331 serves the native DSH Web UI: project selection, chats, questions and
-AI Pilot modes. AI Pilot settings are hidden on this origin. The proxy obtains
-the DSH browser cookie through `connection.authenticatedUrl`, so the custom
-login does not produce "Sign-in failed". Passwords are scrypt hashes, sessions
-are HMAC cookies, and repeated failures are rate-limited. Stopping the server
-closes the port; the next Harness start reopens it when it was enabled.
+AI Pilot modes. In the web version, web-server settings cannot be opened or
+queried (`web.*` → 403, `config.get` omits `web`). Project memory is read-only:
+`project.save`/`project.init` → 403 and the textarea is read-only. The proxy
+obtains the DSH browser cookie through `connection.authenticatedUrl`, so the
+custom login does not produce "Sign-in failed". Passwords are scrypt hashes,
+sessions are HMAC cookies, and repeated failures are rate-limited. Stopping the
+server closes the port; the next Harness start reopens it when it was enabled.
 
 ## Tasks and pipeline
 
@@ -272,6 +274,8 @@ Settings offer **Russian**, **English**, or **Auto**. The value is stored in
 SQLite and applied to every AI Pilot request as a `HARD REQUEST CONTRACT`:
 
 - replies, explanations, and user-facing task output use the selected language;
+- plans, `## Шаг N/M` headings, actions, criteria, questions and summaries use
+  the selected language even when the mode/stage template is English;
 - code, paths, commands, logs, and quotes are not translated;
 - auto mode detects the task text language and falls back to Russian when
   ambiguous;

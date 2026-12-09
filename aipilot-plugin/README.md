@@ -156,16 +156,19 @@ The server is off by default and starts automatically with Harness once enabled.
 
 - **This computer:** `127.0.0.1:3331`.
 - **Local network:** `0.0.0.0:3331`; open `http://<LAN-IP>:3331` on the phone.
-- **Internet:** still `0.0.0.0`, but put HTTPS in front (Cloudflare Tunnel,
-  Caddy, nginx or an SSH tunnel) and enable "trust X-Forwarded-Proto". Do not
-  expose plain HTTP. The tunnel and router/NAT are external to AI Pilot.
+- **Internet:** binds `0.0.0.0` and accepts plain HTTP, so `http://<public-ip>:3331`
+  works after the router forwards TCP 3331 and Windows Firewall allows it.
+  Traffic is unencrypted; use a strong password and HTTPS when available.
+  The tunnel, NAT and firewall are external to AI Pilot.
 
 The proxy bootstraps the DSH browser cookie through
 `connection.authenticatedUrl`, forwards it upstream, and keeps the AI Pilot
 session separate. The native UI provides project selection, chat, questions,
-and AI Pilot modes; the AI Pilot settings gear is hidden on this origin. The
-web delivery is local to the running Windows Harness, so Ubuntu Docker is not
-used: it cannot see the local projects and would require a tunnel anyway.
+and AI Pilot modes; the AI Pilot settings gear is hidden on this origin. In the
+web version, web-server settings cannot be opened or queried, and project memory
+is read-only (`project.save`/`project.init` are rejected). The web delivery is
+local to the running Windows Harness, so Ubuntu Docker is not used: it cannot
+see the local projects and would require a tunnel anyway.
 
 ## Development
 

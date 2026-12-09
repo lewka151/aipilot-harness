@@ -42,6 +42,7 @@ const LOGIN_BLOCK_MS = 5 * 60 * 1000
 
 const MOBILE_CSS = `/* AI Pilot web access */
 .dsh-aipilot-tool-btn{display:none!important}
+.dsh-aipilot-web-entry{display:none!important}
 .dsh-aipilot-settings-dialog{display:none!important}
 html,body{height:100%;overscroll-behavior-y:none;-webkit-text-size-adjust:100%}
 body{padding-bottom:env(safe-area-inset-bottom)}
@@ -377,8 +378,9 @@ function rewriteLocation(location, req) {
 
 function injectHtml(html) {
   const link = `<link rel="stylesheet" href="${WEB_CSS_PATH}">`
-  if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, `${link}</head>`)
-  return `${link}${html}`
+  const marker = '<script>window.__AIPILOT_WEB__=true</script>'
+  if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, `${marker}${link}</head>`)
+  return `${marker}${link}${html}`
 }
 
 function lanUrls(config) {
@@ -419,6 +421,7 @@ function proxyRequestHeaders(req, target, config, cookie) {
     }
   }
   headers.cookie = cookie
+  headers['x-aipilot-web'] = '1'
   if (config.trustProxy === true) {
     headers['x-forwarded-proto'] = String(req.headers['x-forwarded-proto'] ?? 'http')
     headers['x-forwarded-for'] = String(req.headers['x-forwarded-for'] ?? '')

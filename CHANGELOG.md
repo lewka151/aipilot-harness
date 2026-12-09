@@ -3,6 +3,20 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.10.3
+
+- **Web-only lockdown:** the web origin is marked with
+  `window.__AIPILOT_WEB__` and `x-aipilot-web:1`. It cannot query or change
+  web-server settings (`web.*` → 403, `config.get` omits `web`), and cannot
+  write project memory (`project.save`/`project.init` → 403). The memory window
+  remains readable but read-only; the web entry/section/overlay are hidden.
+- **Russian prompt contract:** every prompt now explicitly requires Russian
+  replies, plans, `## Шаг N/M`, actions, criteria, questions and summaries even
+  when mode/stage/workflow templates are English.
+- **External HTTP:** internet mode binds `0.0.0.0` and accepts plain HTTP; the
+  firewall/router remain external and must allow inbound TCP 3331.
+- 50 orchestrator and 39 web-server tests.
+
 ## 1.10.2
 
 - **Settings focus fix:** `AipilotOverlayDialog` no longer re-runs its focus
