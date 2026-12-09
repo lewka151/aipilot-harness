@@ -1,0 +1,209 @@
+# AI Pilot: архитектура запросов, стадий и шагов
+
+## 1. Назначение
+
+AI Pilot — оркестратор поверх чата DSH. Он превращает пользовательский запрос
+в задачу, ведёт её через стадии, требует план и ревью, выполняет работу,
+проверяет результат и сохраняет отчёт. Вся работа идёт в текущем чате: модуль
+не создаёт subagent-сессии и не открывает новые разговоры.
+
+## 2. Поток запроса
+
+```text
+user/message
+  → task (queued/active, mode фиксируется)
+  → turn/start (runState=working, lastTurn)
+  → prompt assembly (base + mode + stage + workflow + gate + memory + final)
+  → model request
+  → plan → review (интерактивная карточка плана)
+  → step N (интерактивная карточка шага) → изменения → progress
+  → tool calls / aipilot actions
+  → turn/end (idle/error/stopped)
+  → result → done + архив + отчёт
+```
+
+- Новое сообщение при включённом AI Pilot и отсутствии активной задачи создаёт
+  active-задачу.
+- Сообщение при активной задаче — продолжение, а не новая задача.
+- Start queued-задачи делает её active и отправляет один короткий kickoff-turn.
+- Mode фиксируется в `task.mode`; завершённые задачи не переписываются при
+  смене режима.
+
+## 3. Стадии (11 фаз)
+
+1. `intake` — приём задачи.
+2. `planner` — планирование.
+3. `plan-review` — проверка плана.
+4. `team-design` — состав исполнителей (в single-chat режиме не создаёт
+   отдельные сессии).
+5. `clarify` — уточнения.
+6. `acceptance` — критерии и тесты.
+7. `approval` — утверждение пользователем/ревью.
+8. `execute` — изменения в проекте.
+9. `verify` — проверки.
+10. `review` — ревью результата.
+11. `report` — итоговый отчёт.
+
+`plan` переводит задачу в `plan-review`; `review approved` — в `execute`;
+успешный `result` — в `report` и auto-done. В **agent** `review approved:true`
+сначала открывает карточку подтверждения плана (source `plan-review`), и только
+ответ пользователя переводит задачу в `executing`. `phaseReached` хранит
+фактическую достигнутую фазу до финального `report`, поэтому завершённая задача
+показывает реальную стадию, а не всегда 11/11.
+
+## 4. Шаги workflow
+
+Workflow — редактируемый список шагов режима (recall, clarify, research, plan,
+review, execute, verify, summarize, chunk, handoff, instruction). Шаги
+отображаются отдельными блоками в сообщении; модель обновляет прогресс:
+
+```text
+aipilot progress stepIndex/stepTotal planDone/planTotal phase
+```
+
+`stepTotal` — фактическое число шагов режима; если оно не сохранено, UI
+показывает `—`, а не выдуманное `10/10`.
+
+## 5. Промпты
+
+Промпт собирается из:
+
+- `base.md` — контракт, single-session правила, интерактивное подтверждение,
+  финальный результат;
+- mode prompt — архитектура/план/ревью/вёрстка/агент;
+- stage prompt — planning/review/awaiting/executing/done;
+- workflow prompt — шаги режима;
+- interactive gate section — текущий шаг, подтверждённый шаг, статус плана,
+  обязательные действия `review`/`step` (только agent);
+- `memoryText` — сжатая память задачи;
+- `recalledText` — проектная память;
+- final section — критерии, файлы, проверки, auto-done.
+
+Prompt budget ограничивает итоговый текст и добавляет маркер усечения.
+`turn-stopping` использует `agent.steer()` для review/execute в том же turn,
+поэтому phase-переходы не создают отдельный user-запрос.
+
+## 6. Инструменты и guard
+
+- `aipilot` tool: add/status/remove/off/list/design/artifact/progress/plan/
+  review/step/memory/report/result.
+- `review` (agent) и `step` вызывают `ctx.userQuestions.ask()` обычным вопросом
+  (без intent): одно действие «Подтвердить» и поле ответа; введённый текст
+  возвращается как `feedback`, решение — полем `gate` в tool result.
+- Перед `step` host проверяет последние ответы ассистента: полный шаг должен
+  быть напечатан в чате Markdown (`## Шаг N/M`), иначе подтверждение не
+  открывается.
+- Действия применяются к projection только после успешного tool/result или
+  command/done; gate-решение берётся из результата, а не из аргументов модели.
+- До плана (stage planning, phase intake/planner) разрешена подготовка:
+  просмотр скриншотов/ссылок/данных, команды подготовки, сохранение входных
+  файлов (например, `.aipilot/design/<task>/`).
+- В **agent** после плана (stage review) мутации блокируются до подтверждения
+  плана; в executing — до подтверждения текущего шага
+  (`confirmedStep >= stepIndex`). Сообщение guard называет `review`/`step`.
+- Для plan/review/architecture/layout после плана запрещены
+  write/edit/apply_patch и mutation-shell до одобрения, разрешены read-only
+  команды (`Select-String`, `Get-Content`, `git status`, `rg`, `node --check`).
+- `autoApprove` («Авто») пропускает step-карточки без вопросов и tool-approvals,
+  но карточку плана оставляет интерактивной; при несостыковке, важном
+  уточнении, ошибке или блокере оркестратор задаёт вопрос пользователю.
+- `autoAll` («!», force) подтверждает всё автоматически, включая план
+  (карточку плана) и step-карточки с вопросами; `autoApprove` выставляется
+  вместе с ним. Команда `/aipilot force on|off`, кнопка «!» красная.
+- `subagent`, `subagent_fork`, `workflow` запрещены при активной задаче:
+  AI Pilot работает только в текущем чате.
+
+## 7. Карточка задачи в чате
+
+`conversation.chat.turnTail` получает owner props `turn` и `seq`.
+`task.lastTurn` сравнивается с `turn.turn`; старые задачи без `lastTurn`
+сопоставляются по времени `turn.end` и `finishedAt`. Карточка
+`dsh-aipilot-message-trace` показывается в доке над вводом только для активной
+задачи, а в `turnTail` — только для завершённой. Она содержит:
+
+- режим, заголовок задачи, фазу, план, шаги;
+- строку `Подтверждение: N/M · ожидает подтверждения | подтверждён | нужна
+  переработка` для agent-плана (`planConfirmedAt`/`confirmedStep`);
+- чипы всех 11 фаз (`done`/`current`/`pending`);
+- чипы шагов workflow (`dsh-aipilot-trace-steps`); для русского UI стандартные
+  английские заголовки переводятся клиентским словарём, пользовательские
+  остаются как заданы;
+- ошибку/остановку или итоговую сводку;
+- вертикальную колонку узких icon-only кнопок **План**, **Отчёт**, **Сводка**,
+  **Подробно** с подсказками `title`/`aria-label`.
+
+Окно **«Подробно»** (`AipilotTaskDetailOverlay`) получает данные одним запросом
+`task.detail.get`:
+- крупные шаги плана (top-level пункты `majorPlanItems`) со статусами и
+  подтверждением; шаги workflow режима с телами;
+- промпты: собранный через `promptText` текст, ячейки режима, стадия, память,
+  recalled, instruction ref; каждый блок показан целиком, без внутренней
+  прокрутки, в визуальной рамке `aipilot-prompt-frame`;
+- агенты: root из `SessionHeader`/`requestContext()` и прямые суб-агенты по
+  `header.parentSession` (`sessions.list()`);
+- ответы: события `user/message` (source kind `user`) и `assistant/message` в
+  окне ходов задачи; лимиты 80 сообщений × 20 000 символов;
+- события `request_log` по задаче.
+
+Текстовые блоки всех окон модуля (`pre`, ответы, память, workflow, история,
+markdown-код) не имеют собственной прокрутки и `max-height`; прокручивается
+только тело окна и списки файлов. У тела окна есть нижний внутренний отступ
+(`padding-bottom`), поэтому контент не прилипает к кромке. Поля
+ввода/редакторы сохраняют свою прокрутку.
+
+В карточке задачи в чате, кроме **Подробно**, есть **План**, **Отчёт** и
+**Сводка**. Планы и отчёты открываются в компактных окнах с собственной
+прокруткой markdown (`dsh-aipilot-doc-scroll`); **Сводка** — окно со списком
+всех md-файлов `.aipilot/plans`, `.aipilot/reports`, `.aipilot/questions` и
+предпросмотром. Активная задача показывается только в доке над композером;
+turnTail привязывает карточку к сообщению только для завершённой задачи, поэтому
+новые строки вывода не создают вторую карточку и не перекрывают текст. Док
+рисуется на непрозрачном `bg-base` над текстом чата. Файлы пишутся при `plan`/`result` и при
+интерактивных карточках с вопросами; API — `summary.list` и `summary.read`
+(пути разрешены только внутри этих трёх каталогов).
+
+Живая сессия обязательна (иначе API возвращает ошибку, окно оставляет
+результат/память). Данные сессии не дублируются в SQLite.
+
+Стандартная кнопка DSH «новый разговор» остаётся обычной кнопкой shell; AI Pilot
+не перекрывает её и не создаёт новый turn.
+
+## 8. Ошибки и завершение
+
+`turn/start` → `working`; `turn/end` → `idle`, `error`, `stopped` по reason
+(completed/error/aborted/max-tokens/interrupted). Ошибка показывается в карточке
+задачи. Новый turn сбрасывает ошибку. Успешный `result`
+автоматически закрывает задачу; ручное завершение создаёт manual-result.
+
+## 9. Долговечность
+
+Состояние — fold по session log. `stateVersion=8`, `parseState` принимает 5/6/7/8.
+view содержит task id/title/status/mode/stage/phase/phaseReached/steps/plan/
+planConfirmedAt/confirmedStep/gateIndex/gateTitle/gateState/gateAt/runState/
+lastError/timestamps и `autoApprove`/`autoAll`. `sessionTitle.rename` даёт безымянной AI Pilot-сессии имя
+`AI Pilot: <task>`; существующее название не меняется. Неизменённые дефолтные
+промпты и workflow-шаги обновляются из `prompts/*.md` по хэшу старого тела;
+пользовательские правки не перезаписываются.
+
+Базовый и stage-промпты редактируются в настройках и хранятся в таблице
+`prompt_texts` (`key`, `body`, `updated_at`): ключи `base` и
+`stage:none|planning|review|awaiting-approval|executing|done`.
+`ensurePromptTexts` при apply добавляет отсутствующие ключи из файлов
+(`INSERT OR IGNORE`), поэтому правки пользователя сохраняются при обновлении.
+`config.get` отдаёт `texts`, запись — через `texts.save`; сборка промпта и
+«Подробно» используют `promptTextValue(db, key, fallback)`.
+
+## 10. Обновление по Git
+
+`config.get` отдаёт `version` (из `package.json`). API `update.check` читает
+`package.json` из `main` на GitHub и сравнивает semver (`compareSemver`);
+`update.apply` выполняет `git fetch --tags` и `git pull --ff-only origin main`
+только при origin `lewka151/aipilot-harness`, ветке `main` и чистом worktree.
+Без git-клона возвращается инструкция, файлы не перезаписываются. После pull
+host-часть применяется только после перезапуска DSH.
+
+## 11. Web-поставка
+
+Web-версия временно выключена и убрана из `main`. Docker-обвязка, auth-proxy и
+документация сохранены в ветке Git `web-interface`. Desktop-профиль не
+затронут.

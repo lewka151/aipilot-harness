@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AI Pilot",
+    "description": "AI Pilot with a hard reply-language contract, instruction history, pixel conductor request UI, all-request history, and a shared multi-computer history server.",
+    "detail": "docs/DETAIL.en.md"
+  }
+}
