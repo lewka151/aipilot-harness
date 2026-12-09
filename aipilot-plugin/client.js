@@ -3500,19 +3500,21 @@ window.__ModuleLoader__.load({
     /** Shared frame-wide dialog used by history and settings. */
     function AipilotOverlayDialog({ title, icon, closeLabel, onClose, children, className }) {
       const closeRef = React.useRef(null)
+      const onCloseRef = React.useRef(onClose)
+      onCloseRef.current = onClose
       React.useEffect(() => {
         const frame = requestAnimationFrame(() => closeRef.current?.focus())
         const onKeyDown = (event) => {
           if (event.key !== 'Escape') return
           event.preventDefault()
-          onClose()
+          onCloseRef.current()
         }
         window.addEventListener('keydown', onKeyDown)
         return () => {
           cancelAnimationFrame(frame)
           window.removeEventListener('keydown', onKeyDown)
         }
-      }, [onClose])
+      }, [])
       return h('div', {
         className: 'dsh-aipilot-history-overlay',
         role: 'presentation',

@@ -3,6 +3,13 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.10.2
+
+- **Settings focus fix:** `AipilotOverlayDialog` no longer re-runs its focus
+  effect on every render. The close button is focused once on mount, so typing
+  in the web-server login/password fields keeps focus instead of jumping away.
+- 50 orchestrator and 39 web-server tests.
+
 ## 1.10.1
 
 - **Web proxy stability:** client aborts, upstream resets and WebSocket socket
