@@ -131,6 +131,28 @@ HTTP actions (plus `project.init`). It uses the same optimistic version as the
 tool actions. All four left-sidebar AI Pilot entries (history, digest, Markdown,
 memory) are icon-only; the labels live in `title`/`aria-label` tooltips.
 
+## 5.3. Web access
+
+`web-server.js` owns an optional authenticated reverse proxy. It is created in
+the `ctx.inject(['webServer','connection'])` fiber, so it uses
+`webServer.getOrigin()` instead of a hard-coded port. The host registers
+`web.get`, `web.save`, and `web.setEnabled`; `config.get` carries the public
+status. The proxy starts with the plugin when `enabled=true` and stops on
+disable or plugin dispose.
+
+The browser login is independent of the DSH account: scrypt password hash,
+HMAC session cookie, login rate limit. To reach the native UI, the proxy calls
+`connection.authenticatedUrl(origin)` once per start, exchanges the process
+token for the DSH `dsh-auth-*` cookie, and forwards that cookie upstream while
+keeping its own session cookie on port 3331. It proxies HTTP and the
+`/api/remote.mux` WebSocket upgrade.
+
+`access=local` binds `127.0.0.1`; `lan` and `internet` bind `0.0.0.0`.
+`publicUrl` and `trustProxy` support HTTPS behind a reverse proxy; the tunnel,
+DNS and router are external. The HTML response gets one same-origin stylesheet:
+it hides `.dsh-aipilot-tool-btn` (AI Pilot settings) and adds mobile/safe-area
+rules, while native projects, chats, questions and AI Pilot modes remain.
+
 ## 6. Инструменты и guard
 
 - `aipilot` tool: add/status/remove/off/list/design/artifact/progress/plan/

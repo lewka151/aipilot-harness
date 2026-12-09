@@ -203,6 +203,40 @@ window.__ModuleLoader__.load({
       'memory.saved': 'Saved',
       'memory.error': 'Memory request failed',
       'memory.init': 'Initialize memory',
+      'web.button': 'Web',
+      'web.title': 'Web server',
+      'web.open': 'Open web server settings',
+      'web.openSettings': 'Configure web server',
+      'web.hint': 'Login-protected access to the native DSH Web UI: projects, chats, questions and AI Pilot modes.',
+      'web.settings': 'Web access',
+      'web.settings.hint': 'Runs on port 3331 while Harness is running. Disabled by default; a password is required.',
+      'web.running': 'Running',
+      'web.stopped': 'Stopped',
+      'web.enable': 'Enable',
+      'web.disable': 'Stop',
+      'web.save': 'Save settings',
+      'web.saved': 'Settings saved',
+      'web.loading': 'Loading web settings…',
+      'web.error': 'Web server request failed',
+      'web.username': 'Login',
+      'web.password': 'Password',
+      'web.passwordHint': 'Leave empty to keep the current password.',
+      'web.port': 'Port',
+      'web.access': 'Access',
+      'web.access.local': 'This computer only',
+      'web.access.lan': 'Local network',
+      'web.access.internet': 'Internet (via tunnel/reverse proxy)',
+      'web.publicUrl': 'Public URL',
+      'web.publicUrlHint': 'Optional; used for links and Secure cookies behind HTTPS.',
+      'web.trustProxy': 'Trust X-Forwarded-Proto from a reverse proxy',
+      'web.copy': 'Copy link',
+      'web.copied': 'Link copied',
+      'web.openLink': 'Open',
+      'web.needPassword': 'Set a password before enabling the web server.',
+      'web.internetWarn': 'Internet mode binds 0.0.0.0. Use HTTPS (Cloudflare Tunnel, Caddy, nginx) and a strong password; do not expose plain HTTP to the internet.',
+      'web.target': 'DSH origin',
+      'web.noUrl': 'No URL yet',
+      'web.refresh': 'Refresh',
       'docs.search': 'Search files',
       'docs.refresh': 'Refresh',
       'docs.empty': 'No Markdown files found.',
@@ -307,6 +341,9 @@ window.__ModuleLoader__.load({
       'settings.project.path': 'Database',
       'settings.project.chunks': 'Chunks: {chunks} · estimated tokens: {tokens}',
       'settings.project.none': 'No project memory yet. It is created after the first completed task.',
+      'settings.web': 'Web server',
+      'settings.web.hint': 'Mobile-friendly web access on port 3331; off by default.',
+      'settings.web.open': 'Open web server settings',
       'settings.tokens': 'Token economy',
       'settings.tokens.hint': 'Prompt budget {budget}, {prompts} prompt cells, {revisions} revisions.',
       'settings.result': 'Active task result',
@@ -529,6 +566,40 @@ window.__ModuleLoader__.load({
       'memory.saved': 'Сохранено',
       'memory.error': 'Ошибка запроса памяти',
       'memory.init': 'Инициализировать память',
+      'web.button': 'Веб',
+      'web.title': 'Веб-сервер',
+      'web.open': 'Открыть настройки веб-сервера',
+      'web.openSettings': 'Настроить веб-сервер',
+      'web.hint': 'Доступ к штатному DSH Web UI по логину и паролю: проекты, чаты, вопросы и режимы AI Pilot.',
+      'web.settings': 'Веб-доступ',
+      'web.settings.hint': 'Работает на порту 3331, пока запущен Harness. По умолчанию выключен; нужен пароль.',
+      'web.running': 'Запущен',
+      'web.stopped': 'Остановлен',
+      'web.enable': 'Включить',
+      'web.disable': 'Остановить',
+      'web.save': 'Сохранить настройки',
+      'web.saved': 'Настройки сохранены',
+      'web.loading': 'Загружаю настройки веб-сервера…',
+      'web.error': 'Ошибка запроса веб-сервера',
+      'web.username': 'Логин',
+      'web.password': 'Пароль',
+      'web.passwordHint': 'Оставьте пустым, чтобы не менять текущий пароль.',
+      'web.port': 'Порт',
+      'web.access': 'Доступ',
+      'web.access.local': 'Только этот компьютер',
+      'web.access.lan': 'Локальная сеть',
+      'web.access.internet': 'Интернет (через туннель/прокси)',
+      'web.publicUrl': 'Публичный URL',
+      'web.publicUrlHint': 'Необязательно; для ссылок и Secure-cookie за HTTPS.',
+      'web.trustProxy': 'Доверять X-Forwarded-Proto от reverse proxy',
+      'web.copy': 'Копировать ссылку',
+      'web.copied': 'Ссылка скопирована',
+      'web.openLink': 'Открыть',
+      'web.needPassword': 'Задайте пароль перед включением веб-сервера.',
+      'web.internetWarn': 'Интернет-режим слушает 0.0.0.0. Используйте HTTPS (Cloudflare Tunnel, Caddy, nginx) и сильный пароль; не выставляйте простой HTTP в интернет.',
+      'web.target': 'Origin DSH',
+      'web.noUrl': 'URL пока нет',
+      'web.refresh': 'Обновить',
       'docs.search': 'Поиск файлов',
       'docs.refresh': 'Обновить',
       'docs.empty': 'Markdown-файлы не найдены.',
@@ -633,6 +704,9 @@ window.__ModuleLoader__.load({
       'settings.project.path': 'База',
       'settings.project.chunks': 'Чанков: {chunks} · оценка токенов: {tokens}',
       'settings.project.none': 'Памяти проекта пока нет. Она появится после первой завершённой задачи.',
+      'settings.web': 'Веб-сервер',
+      'settings.web.hint': 'Мобильный веб-доступ на порту 3331; по умолчанию выключен.',
+      'settings.web.open': 'Открыть настройки веб-сервера',
       'settings.tokens': 'Экономия токенов',
       'settings.tokens.hint': 'Бюджет промпта {budget}, ячеек {prompts}, ревизий {revisions}.',
       'settings.result': 'Результат активной задачи',
@@ -701,6 +775,20 @@ window.__ModuleLoader__.load({
       '.dsh-aipilot-memory-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}',
       '.dsh-aipilot-memory-editor{width:100%;min-height:320px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.5}',
       '.dsh-aipilot-memory-actions{display:flex;justify-content:flex-end;margin-top:8px}',
+      '.dsh-aipilot-web{display:flex;flex-direction:column;gap:10px;min-width:0}',
+      '.dsh-aipilot-web-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);font-size:12px}',
+      '.dsh-aipilot-web-status strong{font-size:12px}',
+      '.dsh-aipilot-web-status[data-running="true"]{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1))}',
+      '.dsh-aipilot-web-url{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}',
+      '.dsh-aipilot-web-url a{color:var(--dsw-alias-brand-primary);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}',
+      '.dsh-aipilot-web-url code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}',
+      '.dsh-aipilot-web-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}',
+      '.dsh-aipilot-web-field{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:11px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-aipilot-web-field > span{font-weight:600}',
+      '.dsh-aipilot-web-field input,.dsh-aipilot-web-field select{width:100%;min-width:0;box-sizing:border-box}',
+      '.dsh-aipilot-web-check{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+      '.dsh-aipilot-web-warn{padding:8px 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-warning-primary) 45%,var(--dsw-alias-border-l1));border-radius:8px;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.45}',
+      '@media (max-width:600px){.dsh-aipilot-web-grid{grid-template-columns:1fr}}',
       '.dsh-aipilot-history-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:12px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent);backdrop-filter:blur(3px);pointer-events:auto}',
       '.dsh-aipilot-native-dialog{padding:0;border:0;background:transparent;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:visible;color:var(--dsw-alias-label-primary)}',
       '.dsh-aipilot-native-dialog::backdrop{background:color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent);backdrop-filter:blur(3px)}',
@@ -1072,6 +1160,19 @@ window.__ModuleLoader__.load({
         h('ellipse', { cx: 8, cy: 3.5, rx: 5.4, ry: 2 }),
         h('path', { d: 'M2.6 3.5v9c0 1.1 2.4 2 5.4 2s5.4-.9 5.4-2v-9' }),
         h('path', { d: 'M2.6 8c0 1.1 2.4 2 5.4 2s5.4-.9 5.4-2' })))
+    }
+
+    function AipilotWebGlyph() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 15,
+        height: 15,
+        'aria-hidden': true,
+        style: { flex: '0 0 auto', display: 'block' },
+      },
+      h('g', { fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('circle', { cx: 8, cy: 8, r: 5.7 }),
+        h('path', { d: 'M2.3 8h11.4M8 2.3c1.7 1.6 2.5 3.5 2.5 5.7S9.7 11.9 8 13.7C6.3 11.9 5.5 10 5.5 8S6.3 4.1 8 2.3z' })))
     }
 
     function AipilotPlanGlyph() {
@@ -3222,8 +3323,24 @@ window.__ModuleLoader__.load({
               tokens: String(config.project.tokens),
             }))))
 
-      const tokenSection = config === null ? null : h('section', { key: 'tokens', className: 'dsh-aipilot-section' },
-        sectionHead(t('settings.tokens'), t('settings.tokens.hint', {
+      const webInfo = config?.web ?? null
+      const webSection = config === null ? null : h('section', { key: 'web', className: 'dsh-aipilot-section' },
+        sectionHead(t('settings.web'), t('settings.web.hint')),
+        h('div', {
+          className: 'dsh-aipilot-web-status',
+          'data-running': webInfo?.running === true ? 'true' : 'false',
+        },
+          h('strong', null, webInfo?.running === true ? t('web.running') : t('web.stopped')),
+          webInfo?.hasPassword === false ? h('span', null, t('web.needPassword')) : null,
+          webInfo?.error === undefined || webInfo.error === '' ? null : h('span', { className: 'dsh-aipilot-error' }, webInfo.error)),
+        h('div', { className: 'dsh-aipilot-web-url' },
+          webInfo?.urls?.[0] === undefined
+            ? h('span', { className: 'dsh-aipilot-label' }, t('web.noUrl'))
+            : h('code', { title: webInfo.urls[0] }, webInfo.urls[0])),
+        h('div', { className: 'dsh-aipilot-row-actions' },
+          smallBtn('web-open', t('settings.web.open'), () => window.dispatchEvent(new CustomEvent('aipilot:web-open')))))
+
+      const tokenSection = config === null ? null : h('section', { key: 'tokens', className: 'dsh-aipilot-section' },        sectionHead(t('settings.tokens'), t('settings.tokens.hint', {
           budget: String(config.memory.maxPromptTokens),
           prompts: String(config.tokenStats.promptCount ?? 0),
           revisions: String(config.tokenStats.revisions ?? 0),
@@ -3352,6 +3469,7 @@ window.__ModuleLoader__.load({
             memorySection,
             tokenSection,
             projectSection,
+            webSection,
             resultSection,
             taskMemorySection,
             dbPathLine))
@@ -4075,6 +4193,18 @@ window.__ModuleLoader__.load({
       h(AipilotMemoryGlyph))
     }
 
+    /** Sidebar entry: opens the shared web-server settings window. */
+    function AipilotWebButton({ t }) {
+      return h('button', {
+        type: 'button',
+        className: 'dsh-aipilot-sidebar-btn dsh-aipilot-sidebar-icon',
+        title: t('web.open'),
+        'aria-label': t('web.open'),
+        onClick: () => window.dispatchEvent(new CustomEvent('aipilot:web-open')),
+      },
+      h(AipilotWebGlyph))
+    }
+
     function AipilotMemoryOverlay({ t }) {
       const [openState, setOpenState] = React.useState({ open: false, sessionId: '' })
       const [project, setProject] = React.useState(null)
@@ -4195,6 +4325,203 @@ window.__ModuleLoader__.load({
                 disabled: busy || openState.sessionId === '',
                 onClick: initialize,
               }, t('memory.init')))))
+    }
+
+    function AipilotWebOverlay({ t }) {
+      const empty = {
+        username: 'admin',
+        password: '',
+        port: 3331,
+        access: 'local',
+        publicUrl: '',
+        trustProxy: false,
+        sessionHours: 12,
+      }
+      const [open, setOpen] = React.useState(false)
+      const [info, setInfo] = React.useState(null)
+      const [draft, setDraft] = React.useState(empty)
+      const [busy, setBusy] = React.useState('')
+      const [error, setError] = React.useState('')
+      const [notice, setNotice] = React.useState('')
+
+      const apply = (web) => {
+        if (web === null || typeof web !== 'object') return
+        setInfo(web)
+        setDraft({
+          username: String(web.username ?? 'admin'),
+          password: '',
+          port: Number(web.port) || 3331,
+          access: String(web.access ?? 'local'),
+          publicUrl: String(web.publicUrl ?? ''),
+          trustProxy: web.trustProxy === true,
+          sessionHours: Number(web.sessionHours) || 12,
+        })
+      }
+
+      const load = React.useCallback(async () => {
+        setBusy('load')
+        setError('')
+        try {
+          const data = await requestApi('web.get', {})
+          apply(data?.web ?? null)
+        } catch (loadError) {
+          setError(reasonMessage(loadError))
+        } finally {
+          setBusy('')
+        }
+      }, [])
+
+      React.useEffect(() => {
+        const onOpen = () => {
+          setOpen(true)
+          setNotice('')
+          load()
+        }
+        window.addEventListener('aipilot:web-open', onOpen)
+        return () => window.removeEventListener('aipilot:web-open', onOpen)
+      }, [load])
+
+      if (!open) return null
+      const urls = Array.isArray(info?.urls) ? info.urls : []
+      const primaryUrl = urls[0] ?? ''
+      const disabled = busy !== ''
+
+      const save = async () => {
+        setBusy('save')
+        setError('')
+        setNotice('')
+        try {
+          const payload = {
+            username: draft.username,
+            port: Number(draft.port) || 3331,
+            access: draft.access,
+            publicUrl: draft.publicUrl,
+            trustProxy: draft.trustProxy === true,
+            sessionHours: Number(draft.sessionHours) || 12,
+          }
+          if (draft.password !== '') payload.password = draft.password
+          const data = await requestApi('web.save', payload)
+          apply(data?.web ?? null)
+          setNotice(t('web.saved'))
+        } catch (saveError) {
+          setError(reasonMessage(saveError))
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const toggle = async () => {
+        setBusy('toggle')
+        setError('')
+        setNotice('')
+        try {
+          const data = await requestApi('web.setEnabled', { enabled: info?.running !== true })
+          apply(data?.web ?? null)
+        } catch (toggleError) {
+          setError(reasonMessage(toggleError))
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const copy = async () => {
+        if (primaryUrl === '') return
+        try {
+          await navigator.clipboard.writeText(primaryUrl)
+          setNotice(t('web.copied'))
+        } catch {
+          setError(primaryUrl)
+        }
+      }
+
+      const field = (label, control) => h('label', { className: 'dsh-aipilot-web-field' },
+        h('span', null, label), control)
+
+      return h(AipilotOverlayDialog, {
+        title: t('web.title'),
+        icon: h(AipilotWebGlyph),
+        closeLabel: t('close.label'),
+        onClose: () => setOpen(false),
+      }, h('div', { className: 'dsh-aipilot-web' },
+        h('p', { className: 'dsh-aipilot-preview-line' }, t('web.hint')),
+        h('div', {
+          className: 'dsh-aipilot-web-status',
+          'data-running': info?.running === true ? 'true' : 'false',
+        },
+          h('strong', null, info?.running === true ? t('web.running') : t('web.stopped')),
+          info?.running === true && primaryUrl !== ''
+            ? h('a', { href: primaryUrl, target: '_blank', rel: 'noreferrer' }, t('web.openLink'))
+            : null,
+          info?.error === undefined || info.error === '' ? null : h('span', { className: 'dsh-aipilot-error' }, info.error)),
+        h('div', { className: 'dsh-aipilot-web-url' },
+          urls.length === 0
+            ? h('span', { className: 'dsh-aipilot-label' }, t('web.noUrl'))
+            : urls.map(url => h('a', { key: url, href: url, target: '_blank', rel: 'noreferrer' }, url)),
+          primaryUrl === '' ? null : h('button', { type: 'button', className: 'dsh-aipilot-btn', onClick: copy }, t('web.copy'))),
+        busy === 'load' ? h('p', { className: 'dsh-aipilot-empty' }, t('web.loading')) : null,
+        error === '' ? null : h('p', { className: 'dsh-aipilot-error', role: 'alert' }, t('web.error') + ': ' + error),
+        notice === '' ? null : h('p', { className: 'dsh-aipilot-preview-line', role: 'status' }, notice),
+        h('div', { className: 'dsh-aipilot-web-grid' },
+          field(t('web.username'), h('input', {
+            className: 'dsh-aipilot-input',
+            value: draft.username,
+            autoComplete: 'username',
+            disabled,
+            onChange: event => setDraft(previous => ({ ...previous, username: event.target.value })),
+          })),
+          field(t('web.password'), h('input', {
+            className: 'dsh-aipilot-input',
+            type: 'password',
+            value: draft.password,
+            placeholder: info?.hasPassword === true ? '••••••••' : t('web.passwordHint'),
+            autoComplete: 'new-password',
+            disabled,
+            onChange: event => setDraft(previous => ({ ...previous, password: event.target.value })),
+          })),
+          field(t('web.port'), h('input', {
+            className: 'dsh-aipilot-input',
+            type: 'number',
+            min: 1024,
+            max: 65535,
+            value: draft.port,
+            disabled,
+            onChange: event => setDraft(previous => ({ ...previous, port: event.target.value })),
+          })),
+          field(t('web.access'), h('select', {
+            className: 'dsh-aipilot-input',
+            value: draft.access,
+            disabled,
+            onChange: event => setDraft(previous => ({ ...previous, access: event.target.value })),
+          },
+            h('option', { value: 'local' }, t('web.access.local')),
+            h('option', { value: 'lan' }, t('web.access.lan')),
+            h('option', { value: 'internet' }, t('web.access.internet')))),
+          field(t('web.publicUrl'), h('input', {
+            className: 'dsh-aipilot-input',
+            type: 'url',
+            value: draft.publicUrl,
+            placeholder: 'https://pilot.example.com',
+            disabled,
+            onChange: event => setDraft(previous => ({ ...previous, publicUrl: event.target.value })),
+          })),
+          field(t('web.trustProxy'), h('input', {
+            type: 'checkbox',
+            checked: draft.trustProxy === true,
+            disabled,
+            onChange: event => setDraft(previous => ({ ...previous, trustProxy: event.target.checked })),
+          }))),
+        h('p', { className: 'dsh-aipilot-section-hint' }, t('web.passwordHint')),
+        draft.access === 'internet' ? h('p', { className: 'dsh-aipilot-web-warn' }, t('web.internetWarn')) : null,
+        h('div', { className: 'dsh-aipilot-row-actions' },
+          h('button', { type: 'button', className: 'dsh-aipilot-btn', disabled, onClick: load }, t('web.refresh')),
+          h('button', { type: 'button', className: 'dsh-aipilot-btn', 'data-kind': 'primary', disabled, onClick: save }, t('web.save')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-aipilot-btn',
+            'data-kind': info?.running === true ? 'danger' : 'primary',
+            disabled: disabled || (info?.hasPassword !== true && info?.running !== true),
+            onClick: toggle,
+          }, info?.running === true ? t('web.disable') : t('web.enable')))))
     }
 
     function AipilotDocsOverlay({ t }) {
@@ -4772,6 +5099,12 @@ window.__ModuleLoader__.load({
           order: 23,
           locale: NS,
         }, AipilotMemoryButton))
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'aipilot-web',
+          order: 24,
+          locale: NS,
+        }, AipilotWebButton))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'aipilot-history-overlay',
@@ -4796,6 +5129,12 @@ window.__ModuleLoader__.load({
           order: 83,
           locale: NS,
         }, AipilotMemoryOverlay))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'aipilot-web-overlay',
+          order: 87,
+          locale: NS,
+        }, AipilotWebOverlay))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
           id: 'aipilot-task-detail-overlay',

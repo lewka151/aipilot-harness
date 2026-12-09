@@ -13,7 +13,7 @@ AI Pilot (`@local/aipilot`) — готовый плагин DeepSeek Harness. О
 |---|---|---|---|
 | **DeepSeek Harness** | `>=0.2.2-rc.5 <0.3.0` | host-приложение и runtime AI Pilot | [GitHub](https://github.com/deepseek-ai/deepseek-harness) · [docs](https://deepseek-harness.github.io/deepseek-harness/) |
 | **Git** | актуальная | клонирование и обновления | [git-scm.com/downloads](https://git-scm.com/downloads) |
-| **Node.js** | **24+**, опционально | только тесты и общий сервер истории | [nodejs.org/en/download](https://nodejs.org/en/download) |
+| **Node.js** | **24+**, опционально | только тесты, общий сервер истории и веб-доступ | [nodejs.org/en/download](https://nodejs.org/en/download) |
 
 **Важно:**
 
@@ -292,7 +292,7 @@ cd aipilot-harness/aipilot-plugin
 node scripts/test-orchestrator.mjs
 ```
 
-Должно пройти 49 тестов.
+Должно пройти 50 тестов оркестратора и 35 тестов веб-доступа.
 
 ## 7. Общий сервер истории (опционально)
 

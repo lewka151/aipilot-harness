@@ -29,6 +29,10 @@ Windows, Linux, and macOS: [INSTALL.md](INSTALL.md) ·
   step, and iteration limits; `depth` and `/aipilot depth` override it.
 - **Editable memory window:** four project files with optimistic versions; the
   left sidebar entries are icon-only with hover tooltips.
+- **Web access:** an optional login-protected reverse proxy on port `3331`
+  exposes the native DSH Web UI (projects, chats, questions, AI Pilot modes) to
+  phones and other browsers. Off by default; the globe icon in the left sidebar
+  and the Web section in AI Pilot settings open the same configuration window.
 - Tasks are created automatically from user chat messages.
 - Plan → review → execute pipeline: layout auto-executes after approval, plan
   mode asks the user first.
@@ -143,11 +147,25 @@ set host, port, token, and device name. Each installation gets its own device id
 the server stores idempotent request history and hands out short run leases.
 
 
-## Web version
+## Web access
 
-The Docker web delivery is currently disabled and removed from `main`; the
-container on the LAN host is stopped. The removed files and the related docs are
-preserved in the `web-interface` Git branch.
+Open the globe icon in the left sidebar, or **AI Pilot settings → Web server**.
+The window is shared; the settings button opens it instead of toggling the
+server. The first save requires a login and a password of at least 8 characters.
+The server is off by default and starts automatically with Harness once enabled.
+
+- **This computer:** `127.0.0.1:3331`.
+- **Local network:** `0.0.0.0:3331`; open `http://<LAN-IP>:3331` on the phone.
+- **Internet:** still `0.0.0.0`, but put HTTPS in front (Cloudflare Tunnel,
+  Caddy, nginx or an SSH tunnel) and enable "trust X-Forwarded-Proto". Do not
+  expose plain HTTP. The tunnel and router/NAT are external to AI Pilot.
+
+The proxy bootstraps the DSH browser cookie through
+`connection.authenticatedUrl`, forwards it upstream, and keeps the AI Pilot
+session separate. The native UI provides project selection, chat, questions,
+and AI Pilot modes; the AI Pilot settings gear is hidden on this origin. The
+web delivery is local to the running Windows Harness, so Ubuntu Docker is not
+used: it cannot see the local projects and would require a tunnel anyway.
 
 ## Development
 

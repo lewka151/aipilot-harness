@@ -55,6 +55,12 @@ import {
   isDepthLevel,
   normalizeBlueprint,
 } from './depth.js'
+import {
+  createWebServer,
+  DEFAULT_WEB_CONFIG,
+  normalizeWebConfig,
+  publicWebConfig,
+} from './web-server.js'
 
 const MODES = ['architecture', 'plan', 'review', 'layout', 'agent', 'project']
 const STATUSES = ['queued', 'active', 'blocked', 'done']
@@ -76,6 +82,8 @@ const UPDATE_RAW_URL = `https://github.com/${UPDATE_REPO}/raw/refs/heads/${UPDAT
 const UPDATE_CLONE_URL = `https://github.com/${UPDATE_REPO}.git`
 const DATA_DIR = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'aipilot')
 const DB_PATH = join(DATA_DIR, 'aipilot.db')
+let webServerManager = null
+let webServerOrigin = ''
 const DEFAULT_MEMORY = { enabled: true, maxChars: 4000, maxPromptTokens: 6000, chunkLimit: 3 }
 const DEFAULT_GIT_SYNC = {
   enabled: false,
@@ -806,6 +814,47 @@ function getServerConfig(db, includeToken = true) {
   }
   if (!includeToken) config.token = ''
   return config
+}
+
+function getWebServerConfig(db) {
+  return normalizeWebConfig(getSetting(db, 'web', DEFAULT_WEB_CONFIG))
+}
+
+function setWebServerConfig(db, config) {
+  const normalized = normalizeWebConfig(config)
+  setSetting(db, 'web', normalized)
+  return normalized
+}
+
+function webConfigView(db) {
+  if (webServerManager !== null) return webServerManager.config()
+  return publicWebConfig(getWebServerConfig(db), {
+    running: false,
+    error: webServerOrigin === '' ? 'webServer service is not ready' : '',
+  })
+}
+
+function requireWebServerManager() {
+  if (webServerManager === null) throw new Error('webServer service is not ready')
+  return webServerManager
+}
+
+async function mintDshBrowserCookie(connection, origin) {
+  const tokenized = connection.authenticatedUrl(origin)
+  const response = await fetch(tokenized, {
+    redirect: 'manual',
+    headers: { 'user-agent': 'aipilot-web-auth' },
+  })
+  const values = typeof response.headers.getSetCookie === 'function'
+    ? response.headers.getSetCookie()
+    : [response.headers.get('set-cookie') ?? '']
+  const cookies = values
+    .map(value => String(value).split(';')[0].trim())
+    .filter(value => value !== '' && value.includes('='))
+  if (cookies.length === 0) {
+    throw new Error(`DSH Web did not issue a browser cookie (HTTP ${response.status})`)
+  }
+  return cookies.join('; ')
 }
 
 function setServerConfig(db, input) {
@@ -4810,11 +4859,38 @@ function handleAipilotApi(db, req, res, options = {}) {
           gitSync: getGitSyncConfig(db),
           language: getLanguageSettings(db),
           server: getServerConfig(db),
+          web: webConfigView(db),
           tokenStats: tokenStats(db),
           project: { path: projectMemoryPath(cwd), ...projectMemoryInfo(cwd) },
           version: packageVersion(),
           dbPath: DB_PATH,
         })
+        return
+      }
+      if (action === 'web.get' || action === 'web.status') {
+        sendJson(res, 200, { ok: true, web: webConfigView(db) })
+        return
+      }
+      if (action === 'web.save') {
+        const manager = requireWebServerManager()
+        const current = getWebServerConfig(db)
+        const next = { ...current }
+        if (typeof input.username === 'string') next.username = input.username
+        if (input.port !== undefined) next.port = input.port
+        if (typeof input.access === 'string') next.access = input.access
+        if (typeof input.publicUrl === 'string') next.publicUrl = input.publicUrl
+        if (typeof input.trustProxy === 'boolean') next.trustProxy = input.trustProxy
+        if (input.sessionHours !== undefined) next.sessionHours = input.sessionHours
+        if (typeof input.password === 'string' && input.password !== '') next.password = input.password
+        const view = await manager.save(next)
+        sendJson(res, 200, { ok: true, web: view })
+        return
+      }
+      if (action === 'web.setEnabled') {
+        if (typeof input.enabled !== 'boolean') throw new Error('enabled is required')
+        const manager = requireWebServerManager()
+        const next = await manager.setEnabled(input.enabled)
+        sendJson(res, 200, { ok: true, web: next })
         return
       }
       if (action === 'update.check') {
@@ -6001,6 +6077,22 @@ export async function apply(ctx) {
   })
 
   ctx.inject(['webServer', 'connection'], (webCtx) => {
+    webServerOrigin = webCtx.webServer.getOrigin()
+    const manager = createWebServer({
+      readConfig: () => getWebServerConfig(db),
+      writeConfig: (config) => setWebServerConfig(db, config),
+      targetOrigin: () => webServerOrigin,
+      bootstrapAuth: () => mintDshBrowserCookie(webCtx.connection, webServerOrigin),
+      version: packageVersion(),
+    })
+    webServerManager = manager
+    webCtx.effect(() => {
+      void manager.apply()
+      return () => {
+        if (webServerManager === manager) webServerManager = null
+        void manager.close()
+      }
+    }, 'aipilot: web access')
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact',
       path: '/aipilot/api',

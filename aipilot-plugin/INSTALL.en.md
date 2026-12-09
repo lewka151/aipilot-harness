@@ -13,7 +13,7 @@ the repository, and adding the plugin.
 |---|---|---|---|
 | **DeepSeek Harness** | `>=0.2.2-rc.5 <0.3.0` | host application and AI Pilot runtime | [GitHub](https://github.com/deepseek-ai/deepseek-harness) · [docs](https://deepseek-harness.github.io/deepseek-harness/) |
 | **Git** | current | clone and update the repository | [git-scm.com/downloads](https://git-scm.com/downloads) |
-| **Node.js** | **24+**, optional | tests and the shared history server only | [nodejs.org/en/download](https://nodejs.org/en/download) |
+| **Node.js** | **24+**, optional | tests, the shared history server and web access only | [nodejs.org/en/download](https://nodejs.org/en/download) |
 
 **Important:**
 
@@ -296,7 +296,7 @@ cd aipilot-harness/aipilot-plugin
 node scripts/test-orchestrator.mjs
 ```
 
-All 49 tests should pass.
+All 50 orchestrator tests and 35 web-access tests should pass.
 
 ## 7. Shared history server (optional)
 

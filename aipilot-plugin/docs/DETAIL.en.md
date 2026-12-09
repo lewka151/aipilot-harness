@@ -77,6 +77,26 @@ The database icon in the left sidebar opens **Project memory**: the four
 checks. History, digest, `.md`, and memory sidebar entries are icon-only; labels
 are available as tooltips.
 
+### Web access
+
+The globe icon in the left sidebar and the **Web** section in AI Pilot settings
+open the same window. The settings button only opens it; it does not toggle the
+server. The server is off by default. Set a login and a password of at least 8
+characters, then press **Enable**.
+
+- **This computer** — `127.0.0.1:3331`.
+- **Local network** — `0.0.0.0:3331`; a phone opens `http://<LAN-IP>:3331`.
+- **Internet** — also `0.0.0.0`, but only behind an HTTPS tunnel or reverse
+  proxy; enable "trust X-Forwarded-Proto". The tunnel, DNS and router are
+  configured separately.
+
+Port 3331 serves the native DSH Web UI: project selection, chats, questions and
+AI Pilot modes. AI Pilot settings are hidden on this origin. The proxy obtains
+the DSH browser cookie through `connection.authenticatedUrl`, so the custom
+login does not produce "Sign-in failed". Passwords are scrypt hashes, sessions
+are HMAC cookies, and repeated failures are rate-limited. Stopping the server
+closes the port; the next Harness start reopens it when it was enabled.
+
 ## Tasks and pipeline
 
 - With AI Pilot enabled, a new user message creates a task when none is active.

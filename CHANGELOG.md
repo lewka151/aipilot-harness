@@ -3,6 +3,22 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.10.0
+
+- **Login-protected web access:** AI Pilot can serve the native DSH Web UI on
+  port 3331 with a scrypt password, HMAC session cookie, login rate limit, and
+  HTTP/WebSocket reverse proxy. Off by default and auto-started with Harness.
+- **DSH browser auth:** the proxy mints the DSH browser cookie through
+  `connection.authenticatedUrl`, so the native UI, API and `/api/remote.mux`
+  WebSocket work after the AI Pilot login.
+- **Mobile and shared settings:** an internet icon in the left sidebar opens a
+  common web-server window; AI Pilot settings has a Web section that opens the
+  same window (it does not toggle the server). Local/LAN/internet modes,
+  public URL, trusted reverse proxy and mobile CSS are supported.
+- **Web UI scope:** native projects, chats, questions and AI Pilot modes remain;
+  the AI Pilot settings gear is hidden in the web UI.
+- 50 orchestrator and 35 web-server tests.
+
 ## 1.9.2
 
 - Update checks append a cache-busting query to the GitHub raw package URL, so

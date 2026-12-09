@@ -33,7 +33,11 @@ jobs:
           node --check project-library.js
           node --check runbook.js
           node --check depth.js
+          node --check web-server.js
           node --check server.js
 
       - name: Orchestrator tests
         run: node scripts/test-orchestrator.mjs
+
+      - name: Web access tests
+        run: node scripts/test-web-server.mjs
