@@ -3,6 +3,25 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.12.0
+
+- **Configurable response language:** the language is selected in AI Pilot
+  settings (`ru`, `en`, `auto`, or a custom label up to 150 characters). The
+  selected language is injected at the top, before every mode/stage/workflow
+  block, and at the end of the system prompt; task kickoff and phase follow-ups
+  are localized. The default final-result text is Russian in `ru` mode.
+- **Locale source:** all 369 UI strings are extracted to
+  `locale/ui.ru.json` and `locale/ui.en.json`; `npm run sync:locales` rebuilds
+  the generated dictionaries, and `npm run check:locales` rejects drift.
+- **Translation workflow:** internal `translation` mode with
+  `prompts/modes/translation.md`; `/aipilot translate <language> [--recraft]`
+  creates a task that translates only from `locale/ui.ru.json`, preserves keys
+  and placeholders, backs up an existing target to `.bak`, validates JSON, and
+  runs `sync:locales`. Russian recraft is rejected.
+- **Settings UI:** custom language input (150 characters, single line) and
+  Execute/Recraft translation buttons wired to `/aipilot translate`.
+- **Tests:** 53 orchestrator, 41 web-server, and the Markdown/locale checks.
+
 ## 1.11.1
 
 - **Web status display:** settings now probe `127.0.0.1:<port>/__aipilot/health`

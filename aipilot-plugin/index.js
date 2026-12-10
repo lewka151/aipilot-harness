@@ -63,7 +63,7 @@ import {
   webAccessUrls,
 } from './web-server.js'
 
-const MODES = ['architecture', 'plan', 'review', 'layout', 'agent', 'project']
+const MODES = ['architecture', 'plan', 'review', 'layout', 'agent', 'project', 'translation']
 const STATUSES = ['queued', 'active', 'blocked', 'done']
 const STAGES = ['planning', 'review', 'awaiting-approval', 'executing', 'done']
 const PROMPT_TEXT_KEYS = ['base', ...['none', ...STAGES].map(stage => `stage:${stage}`)]
@@ -114,6 +114,20 @@ const MARKDOWN_IMAGE_TYPES = {
   '.avif': 'image/avif',
   '.bmp': 'image/bmp',
 }
+const DEFAULT_FINAL_RESULT_RU = {
+  enabled: true,
+  title: 'Итоговый результат',
+  instructions: 'Перед завершением сохрани итоговый результат: сводку, изменённые файлы, проверки и заметки. '
+    + 'Пройденный результат автоматически завершает задачу; не вызывай status done отдельно.',
+  criteria: [
+    'Запрошенная работа выполнена.',
+    'Изменённые файлы или результаты перечислены.',
+    'Проверка выполнена и описана.',
+  ],
+  requireFiles: false,
+  requireChecks: true,
+}
+
 const DEFAULT_FINAL_RESULT = {
   enabled: true,
   title: 'Final result',
@@ -175,6 +189,7 @@ const MODE_LABEL = {
   layout: 'layout',
   agent: 'agent',
   project: 'project',
+  translation: 'translation',
 }
 
 const MODE_RULES = {
@@ -210,6 +225,12 @@ const MODE_RULES = {
     'Run a long-lived project with explicit stages, decisions, and a deterministic runbook.',
     'Read and update the project library only at decisions and stage boundaries; keep it compact.',
     'After the plan is confirmed, execute one runbook step at a time and require evidence before completion.',
+  ].join(' '),
+  translation: [
+    'This is an internal UI translation task. Never translate Russian into Russian and never recraft the Russian source.',
+    'Read locale/ui.ru.json and translate every value into the target language from the task title, preserving keys, placeholders, Markdown and HTML.',
+    'Write locale/ui.<target>.json atomically; if it exists, copy it to .bak before overwriting; validate JSON and key parity.',
+    'Run npm run sync:locales and report the changed files and JSON check.',
   ].join(' '),
 }
 
@@ -783,14 +804,22 @@ function setSetting(db, key, value) {
 }
 
 function getFinalResult(db) {
-  const stored = getSetting(db, 'finalResult', DEFAULT_FINAL_RESULT)
+  const raw = getSetting(db, 'finalResult', DEFAULT_FINAL_RESULT)
+  const language = getLanguageSettings(db).mode
+  const englishDefault = raw.title === DEFAULT_FINAL_RESULT.title
+    && raw.instructions === DEFAULT_FINAL_RESULT.instructions
+    && Array.isArray(raw.criteria)
+    && raw.criteria.length === DEFAULT_FINAL_RESULT.criteria.length
+    && raw.criteria.every((item, index) => item === DEFAULT_FINAL_RESULT.criteria[index])
+  const fallback = language === 'ru' ? DEFAULT_FINAL_RESULT_RU : DEFAULT_FINAL_RESULT
+  const stored = language === 'ru' && englishDefault ? DEFAULT_FINAL_RESULT_RU : raw
   return {
     enabled: stored.enabled !== false,
-    title: String(stored.title ?? DEFAULT_FINAL_RESULT.title).slice(0, 200),
-    instructions: String(stored.instructions ?? DEFAULT_FINAL_RESULT.instructions).slice(0, 20000),
+    title: String(stored.title ?? fallback.title).slice(0, 200),
+    instructions: String(stored.instructions ?? fallback.instructions).slice(0, 20000),
     criteria: Array.isArray(stored.criteria)
       ? stored.criteria.map(item => String(item).trim()).filter(Boolean).slice(0, 50)
-      : [...DEFAULT_FINAL_RESULT.criteria],
+      : [...fallback.criteria],
     requireFiles: stored.requireFiles === true,
     requireChecks: stored.requireChecks === true,
   }
@@ -819,13 +848,16 @@ function getNotesSettings(db) {
 
 function getLanguageSettings(db) {
   const stored = getSetting(db, 'language', { mode: 'ru' })
-  const mode = stored.mode === 'en' || stored.mode === 'auto' ? stored.mode : 'ru'
-  return { mode }
+  const mode = ['en', 'auto', 'custom'].includes(stored.mode) ? stored.mode : 'ru'
+  const label = String(stored.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 150)
+  return { mode, label }
 }
 
 function setLanguageSettings(db, input) {
-  const mode = input?.mode === 'en' || input?.mode === 'auto' ? input.mode : 'ru'
-  setSetting(db, 'language', { mode })
+  const mode = ['en', 'auto', 'custom'].includes(input?.mode) ? input.mode : 'ru'
+  const label = String(input?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, 150)
+  if (mode === 'custom' && label === '') throw new Error('custom language label is required')
+  setSetting(db, 'language', { mode, label })
   return getLanguageSettings(db)
 }
 
@@ -839,11 +871,14 @@ function detectLanguage(text) {
 
 function resolveLanguage(settings, text) {
   if (settings.mode === 'ru' || settings.mode === 'en') return settings.mode
+  if (settings.mode === 'custom') return settings.label
   return detectLanguage(text)
 }
 
 function languageName(language) {
-  return language === 'en' ? 'English' : 'Russian'
+  if (language === 'en') return 'English'
+  if (language === 'ru') return 'Russian'
+  return String(language ?? 'Russian')
 }
 
 function getServerConfig(db, includeToken = true) {
@@ -2508,6 +2543,15 @@ export function parseCommand(rawInput) {
     if (mode === undefined) return { ok: false, error: `mode must be one of ${MODES.join(', ')} or off` }
     return { ok: true, action: { kind: 'mode', mode } }
   }
+  if (verb === 'translate' || verb === 'translation') {
+    const recraft = /(?:^|\s)--recraft(?:\s|$)/i.test(text)
+    const label = tail.replace(/(?:^|\s)--recraft(?:\s|$)/i, ' ').replace(/\s+/g, ' ').trim().slice(0, 150)
+    if (label === '') return { ok: false, error: 'translate needs a target language' }
+    if (/^(ru|russian|русский|рус)$/i.test(label)) {
+      return { ok: false, error: 'Russian is the source language; recrafting Russian is forbidden' }
+    }
+    return { ok: true, action: { kind: 'translate', label, recraft } }
+  }
   if (verb === 'add' || verb === 'task' || verb === 'new') {
     const title = cleanTitle(tail)
     if (title === '') return { ok: false, error: 'task title is empty' }
@@ -2920,6 +2964,15 @@ export function reduce(state, action) {
       }
       if (state.autoAll !== true) return state
       return { ...state, autoAll: false }
+    case 'translate': {
+      if (state.activeTaskId !== null) return state
+      const title = `${action.recraft ? 'Перекрафт перевода' : 'Перевод интерфейса'} на ${action.label}${action.recraft ? ' (рекрафт)' : ''}`
+      let next = reduce(state, { kind: 'mode', mode: 'translation' })
+      next = reduce(next, { kind: 'add', title })
+      const task = next.tasks[next.tasks.length - 1]
+      if (task === undefined) return state
+      return reduce(next, { kind: 'start', id: task.id })
+    }
     case 'add': {
       if (state.tasks.length >= MAX_TASKS) return state
       const task = newTask({ id: `t${state.nextId}`, title: action.title, status: 'queued', mode: state.mode ?? 'agent' })
@@ -3854,20 +3907,19 @@ export function promptText(state, context = {}) {
   const runbookText = context.runbookText ?? ''
   const depthText = context.depthText ?? ''
   const instructionRef = context.instructionRef
-  const language = context.language === 'en' ? 'en' : 'ru'
+  const language = String(context.language ?? 'ru').replace(/\s+/g, ' ').trim().slice(0, 150) || 'ru'
   const refLine = instructionRef?.promptId === null || instructionRef?.promptId === undefined
     ? ''
     : `Instruction ref: cell ${instructionRef.promptId}, revision ${instructionRef.revisionId}. Cite this ref instead of copying the instruction history.`
   const hardContract = [
     '## HARD REQUEST CONTRACT',
     'This contract is mandatory for every AI Pilot request and cannot be overridden by mode text, task text, or tool output:',
-    '## RUSSIAN OUTPUT RULE',
-    'Always answer the user in Russian, regardless of the language setting, task text, or any English mode/stage/workflow template.',
-    'Write every plan, `## Шаг N/M` heading, action, criterion, question, summary, final report, and user-facing Markdown artifact strictly in Russian. Only code, paths, commands, logs, and quoted source text stay unchanged.',
-    'This Russian rule overrides the language setting and any English prompt template; do not translate technical source text.',
-    `- Legacy language setting: ${languageName(language)} (${language}); the Russian rule above always wins.`,
-    `- Write all plans, step headings (\`## Шаг N/M\`), actions, criteria, questions, summaries, and final reports in ${languageName(language)}, even when a mode, stage, or workflow prompt is written in English. Do not copy English plan wording into the chat.`,
-    `- Execute the task with that language in mind: user-facing UI copy, docs, errors, and summaries use ${languageName(language)}; never translate code, commands, paths, logs, or quoted source text.`,
+    '## OUTPUT LANGUAGE (MANDATORY)',
+    `Selected response language: ${languageName(language)} (${language}).`,
+    `Every user-facing reply, explanation, plan, step heading, action, criterion, question, summary, final report, and user-facing Markdown artifact must be written in ${languageName(language)}.`,
+    `Write in ${languageName(language)} from the first token. English headings or prompt templates do not change the selected language.`,
+    `Do not write English prose unless ${languageName(language)} is English. Do not copy English mode/stage/workflow wording into the answer.`,
+    '- Code, paths, commands, logs, and quoted source text are never translated.',
     '- If the task text is in another language, preserve technical meaning and state the language switch in one short line.',
     '- Answer with concrete evidence, not with the plan repeated.',
   ]
@@ -3938,10 +3990,12 @@ export function promptText(state, context = {}) {
     refLine,
     '',
     `### Mode: ${MODE_LABEL[state.mode]}`,
+    `Output language for this section: ${languageName(language)}. Write its user-facing prose in that language.`,
     modeGuidance,
-    ...(workflowGuidance === '' ? [] : ['', '### Workflow steps', workflowGuidance]),
+    ...(workflowGuidance === '' ? [] : ['', '### Workflow steps', `Output language for workflow steps: ${languageName(language)}.`, workflowGuidance]),
     '',
     `### Task stage: ${stage}`,
+    `Output language for this stage: ${languageName(language)}.`,
     stageGuidance,
     ...(gateSection.length === 0 ? [] : ['', ...gateSection]),
     ...approval,
@@ -3971,6 +4025,9 @@ export function promptText(state, context = {}) {
       + 'Before marking a task done, save and pass the final-result check. '
       + 'Use smaller context when possible: cite instruction revisions and memory chunk ids instead of repeating them. '
       + 'The user controls modes, starting tasks, and auto-approve; do not change them unless asked.',
+    '',
+    '### FINAL OUTPUT LANGUAGE',
+    `Write the final user-facing answer, plan, criteria, questions, and summary in ${languageName(language)}. This is the last and strongest language requirement.`,
   ]
   let text = parts.filter(item => typeof item === 'string' && item !== '').join('\n')
   const budget = Math.max(1000, Number(context.tokenBudget) || 6000) * 4
@@ -4012,9 +4069,18 @@ export function phasePrompt(state, task) {
   ].filter(text => text !== '').join('\n')
 }
 
-function taskKickoffPrompt(task) {
+function taskKickoffPrompt(task, language = 'ru') {
+  if (language === 'ru') {
+    return [
+      `Выполни задачу AI Pilot ${task.id}: ${task.title}.`,
+      'Следуй текущим инструкциям стадии AI Pilot. Задай до трёх вопросов через ask_user_question, только если ответ меняет результат.',
+      'Подготовь нужные входы, затем сохрани конкретный план действием `aipilot` "plan".',
+      'В режиме агента карточка плана — точка подтверждения пользователя даже при авто-режиме; force-режим её пропускает, но каждый шаг всё равно печатается в чате перед вызовом инструмента.',
+    ].join('\n')
+  }
   return [
     `Run AI Pilot task ${task.id}: ${task.title}.`,
+    `Write every user-facing answer, plan, criterion, question, summary, and final report in ${languageName(language)}.`,
     'Follow the current AI Pilot stage instructions. Ask up to three questions with ask_user_question only if the answer changes the result.',
     'Prepare the inputs you need, then save a concrete plan with the `aipilot` action "plan".',
     'In agent mode the plan card is the user gate even in auto mode; force mode skips it, but every step is still printed in the chat before its tool call.',
@@ -4032,6 +4098,10 @@ function successText(action, state) {
   switch (action.kind) {
     case 'mode':
       return `AI Pilot mode: ${state.mode}.`
+    case 'translate': {
+      const task = state.tasks[state.tasks.length - 1]
+      return task === undefined ? 'Translation task not created.' : `Перевод запущен: ${task.id} — ${task.title}.`
+    }
     case 'off':
       return 'AI Pilot off.'
     case 'auto':
@@ -4093,8 +4163,9 @@ function taskById(state, id) {
   return state.tasks.find(task => task.id === id)
 }
 
-function followupPrompt(state, task, kind) {
-  const header = 'AI Pilot task phase\n'
+function followupPrompt(state, task, kind, language = 'ru') {
+  if (language === 'ru') return followupPromptRu(state, task, kind)
+  const header = `AI Pilot task phase\nOutput language: ${languageName(language)}. Write every user-facing sentence in that language.\n`
   if (kind === 'review') {
     return header + (state.mode === 'layout' ? [
       `Review the layout plan for AI Pilot task ${task.id}.`,
@@ -4138,10 +4209,55 @@ function followupPrompt(state, task, kind) {
   ].join('\n')
 }
 
+function followupPromptRu(state, task, kind) {
+  const header = 'Фаза задачи AI Pilot\n'
+  if (kind === 'review') {
+    return header + (state.mode === 'layout' ? [
+      `Проверь план вёрстки для задачи AI Pilot ${task.id}.`,
+      'Проверь сохранённый дизайн-спек: источник (Figma/скриншот/текст), токены, компоненты, состояния, адаптивные вьюпорты, ассеты, доступность, карту реальных файлов и визуальную проверку.',
+      'Отклони план, если он не объясняет сравнение отрендеренной страницы с источником или пропускает детали источника/дизайна.',
+      'Вызови `aipilot` с action "review" и approved:true только если план безопасен, точен и выполним; иначе approved:false и точно укажи, что изменить.',
+      'Вердикт layout-режима применяется автоматически; не одобряй неполный план только ради старта.',
+    ] : [
+      `Проверь план задачи AI Pilot ${task.id} в режиме ${MODE_LABEL[state.mode]}.`,
+      'Проверь полноту, порядок, риски и проверку.',
+      'Вызови `aipilot` с action "review" и approved:true только если план безопасен и выполним; иначе approved:false и объясни, что изменить.',
+      'В режимах агента и проекта вызов review открывает карточку пользователя; текст в ней — ответ пользователя, закрытая карточка ждёт сообщения. В layout-режиме вердикт применяется автоматически.',
+    ]).join('\n')
+  }
+  if (kind === 'execute') {
+    return header + (state.mode === 'layout' ? [
+      `Выполни утверждённый план вёрстки для задачи AI Pilot ${task.id}.`,
+      'Используй сохранённый дизайн-спек, создай реальные UI-файлы и совпади с источником на desktop и mobile.',
+      'Запусти доступные сборки/проверки, затем preview и сними/изучи скриншоты в целевых вьюпортах; сравни с источником и исправь видимые расхождения.',
+      'Сохрани итог с UI-файлами, визуальными проверками (или явной строкой `визуальная проверка недоступна: <причина>`) и намеренными отклонениями.',
+    ] : state.mode === 'project' ? [
+      `Выполни утверждённый план проекта для задачи AI Pilot ${task.id} через runbook.`,
+      'Создай упорядоченный runbook действием `aipilot` "run.plan"; у каждого шага должна быть конкретная проверка.',
+      'Вызывай "run.next" только для разрешённого шага, выполняй работу, запускай проверки и вызывай "run.complete" с доказательствами.',
+      'Не пропускай и не меняй порядок шагов; при блокере вызывай "run.block" с точной причиной.',
+      'Сохраняй итог действием "result" только после завершения runbook; обновляй библиотеку проекта на принятых решениях.',
+    ] : state.mode === 'agent' ? [
+      `Выполни утверждённый план задачи AI Pilot ${task.id} по одному шагу.`,
+      'Перед каждым шагом напечатай полный план шага в чате как Markdown, затем вызови `aipilot` action "step" с stepIndex, title, detail (действия, файлы, проверка), criteria и открытыми вопросами.',
+      'Жди карточку или продолжай, если авто-одобрение её пропускает; авто-одобрение никогда не пропускает шаг в чате. Затем внеси изменения, обнови прогресс и продолжай.',
+      'Текст в карточке — ответ пользователя: примени его, переработай шаг, напечатай снова и подтверди. Закрытая карточка без текста ждёт сообщения.',
+      'Сохрани итог действием `aipilot` "result" перед завершением задачи.',
+    ] : [
+      `Выполни утверждённый план задачи AI Pilot ${task.id}.`,
+      'Следуй плану, внеси изменения в проект, запусти проверки и сохрани итог действием `aipilot` "result" перед завершением задачи.',
+    ]).join('\n')
+  }
+  return header + [
+    `Переработай план задачи AI Pilot ${task.id}.`,
+    'Учти замечания проверки, затем вызови `aipilot` action "plan" с обновлённым планом.',
+  ].join('\n')
+}
+
 const followupLocks = new Map()
 const compressionCache = new Map()
 
-export function scheduleStageFollowup(ctx, handle, agent, taskId, expectedStage, kind, defer = true) {
+export function scheduleStageFollowup(ctx, db, handle, agent, taskId, expectedStage, kind, defer = true) {
   const lockKey = `${agent.session.id}:${taskId}:${expectedStage}:${kind}`
   if (followupLocks.has(lockKey)) return
   followupLocks.set(lockKey, Date.now())
@@ -4165,7 +4281,7 @@ export function scheduleStageFollowup(ctx, handle, agent, taskId, expectedStage,
         agent.followup({
           id: randomUUID(),
           role: 'user',
-          content: [{ type: 'text', text: followupPrompt(current, currentTask, kind) }],
+          content: [{ type: 'text', text: followupPrompt(current, currentTask, kind, resolveLanguage(getLanguageSettings(db), currentTask.title)) }],
           source: { kind: 'aipilot-phase' },
         })
       } catch (error) {
@@ -5334,7 +5450,7 @@ export async function apply(ctx) {
       agent.steer({
         id: randomUUID(),
         role: 'user',
-        content: [{ type: 'text', text: followupPrompt(state, task, kind) }],
+        content: [{ type: 'text', text: followupPrompt(state, task, kind, resolveLanguage(getLanguageSettings(db), task.title)) }],
         source: { kind: 'aipilot-phase' },
       })
     } catch (error) {
@@ -6118,7 +6234,7 @@ export async function apply(ctx) {
               agent.followup({
                 id: randomUUID(),
                 role: 'user',
-                content: [{ type: 'text', text: taskKickoffPrompt(currentTask) }],
+                content: [{ type: 'text', text: taskKickoffPrompt(currentTask, resolveLanguage(getLanguageSettings(db), currentTask.title)) }],
                 source: { kind: 'aipilot-phase' },
               })
             } catch (error) {
@@ -6138,7 +6254,7 @@ export async function apply(ctx) {
           if (after === before) return { kind: 'error', text: 'The task stage did not change.' }
           const expected = action.kind === 'execute' ? 'executing' : 'planning'
           const kind = action.kind === 'execute' ? 'execute' : 'revise'
-          scheduleStageFollowup(ctx, handle, agent, task.id, expected, kind, false)
+          scheduleStageFollowup(ctx, db, handle, agent, task.id, expected, kind, false)
           return { kind: 'success', text: successText(action, after) }
         }
 

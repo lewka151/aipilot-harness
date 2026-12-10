@@ -945,9 +945,9 @@ Turn the request and findings into an executable plan.
     assert.match(client, /\.dsh-aipilot-force-btn\[aria-pressed="true"\]\{[^}]*background:var\(--dsw-alias-state-error-primary\)/)
     assert.match(client, /\.dsh-aipilot-force-btn\{[^}]*color:var\(--dsw-alias-state-error-primary\)/)
     assert.match(client, /'force\.hint'/)
-    assert.match(client, /'summary\.plan'/)
-    assert.match(client, /'summary\.report'/)
-    assert.match(client, /'summary\.digest'/)
+    assert.match(client, /["']summary\.plan["']/)
+    assert.match(client, /["']summary\.report["']/)
+    assert.match(client, /["']summary\.digest["']/)
     assert.match(client, /aipilot:task-plan-open/)
     assert.match(client, /aipilot:task-report-open/)
     assert.match(client, /aipilot:digest-open/)
@@ -981,7 +981,7 @@ Turn the request and findings into an executable plan.
     assert.match(client, /width:min\(980px/)
     assert.match(client, /width:min\(1180px/)
     assert.match(client, /width:min\(1400px/)
-    assert.match(client, /'docs\.button': '\.md'/)
+    assert.match(client, /["']docs\.button["']: ["']\.md["']/)
     assert.match(client, /\.dsh-aipilot-dialog-body\{[^}]*padding:12px 16px 20px/)
     assert.match(client, /\.dsh-aipilot-summary-dialog \.dsh-aipilot-dialog-body\{[^}]*padding:10px 14px 16px/)
     assert.match(client, /\.dsh-aipilot-viewer-dialog \.dsh-aipilot-dialog-body\{[^}]*padding:10px 14px 16px/)
@@ -1033,8 +1033,8 @@ Turn the request and findings into an executable plan.
       'Recall project memory',
       'English UI keeps the configured titles',
     )
-    assert.match(client, /'detail\.workflowSteps': 'Этапы выполнения'/)
-    assert.match(client, /'settings\.workflow': 'Этапы выполнения'/)
+    assert.match(client, /["']detail\.workflowSteps["']: ["']Этапы выполнения["']/)
+    assert.match(client, /["']settings\.workflow["']: ["']Этапы выполнения["']/)
     assert.match(client, /title: workflowStepTitle\(row\.title \?\? '', t\)/)
     assert.match(client, /workflowStepTitle\(step\.title, t\)/)
     assert.deepEqual(helpers.chipStates({ status: 'active' }, 5, 3), ['done', 'done', 'current', 'pending', 'pending'])
@@ -1245,7 +1245,8 @@ Turn the request and findings into an executable plan.
     const handle = { stateOf: () => state }
     const calls = []
     const agent = { session: { id: 's1' }, status: 'running', followup: message => calls.push(message) }
-    scheduleStageFollowup(ctx, handle, agent, 't1', 'review', 'review', true)
+    const db = { prepare: () => ({ get: () => ({ value: '{"mode":"ru"}' }) }) }
+    scheduleStageFollowup(ctx, db, handle, agent, 't1', 'review', 'review', true)
     assert.equal(calls.length, 0)
     for (const [name, fn] of [...listeners]) if (name === 'agent/status') fn({ agent, status: 'idle' })
     await new Promise(resolve => setTimeout(resolve, 30))
@@ -1606,11 +1607,12 @@ Turn the request and findings into an executable plan.
     assert.match(client, /__AIPILOT_WEB__/)
     assert.match(client, /memory\.readOnly/)
     assert.match(source, /__AIPILOT_WEB__/)
-    assert.match(index, /Write all plans, step headings/)
-    assert.match(index, /RUSSIAN OUTPUT RULE/)
-    assert.match(index, /Always answer the user in Russian/)
-    assert.match(index, /user-facing Markdown artifact strictly in Russian/)
-    assert.match(index, /even when a mode, stage, or workflow prompt is written in English/)
+    assert.match(index, /OUTPUT LANGUAGE \(MANDATORY\)/)
+    assert.match(index, /Selected response language/)
+    assert.match(index, /FINAL OUTPUT LANGUAGE/)
+    assert.match(index, /mode === 'custom'/)
+    assert.match(index, /Output language for this section/)
+    assert.match(index, /Output language for workflow steps/)
     assert.match(index, /action === 'web\.save'/)
     assert.match(index, /action === 'web\.setEnabled'/)
     assert.match(index, /ctx\.inject\(\['webServer'/)
@@ -1648,6 +1650,45 @@ Turn the request and findings into an executable plan.
     assert.match(custom, /`team notes\//)
     assert.match(custom, /mcp__notes-x__\*/)
     assert.doesNotMatch(custom, /ai pilot/)
+  })
+
+  await test('translation command creates an internal task and forbids Russian', () => {
+    const base = {
+      tasks: [], activeTaskId: null, nextId: 1, pendingCommands: {}, pendingTools: {},
+      autoApprove: false, autoAll: false, active: false, mode: null, instructionRef: null,
+    }
+    const enabled = reduce(base, { kind: 'mode', mode: 'agent' })
+    const parsed = parseCommand('translate Deutsch')
+    assert.equal(parsed.ok, true)
+    const next = reduce(enabled, parsed.action)
+    assert.equal(next.mode, 'translation')
+    assert.equal(next.activeTaskId, 't1')
+    assert.equal(next.tasks[0].mode, 'translation')
+    assert.match(next.tasks[0].title, /Deutsch/)
+    const recraft = parseCommand('translate Deutsch --recraft')
+    assert.equal(recraft.ok, true)
+    assert.equal(recraft.action.recraft, true)
+    assert.equal(reduce(base, recraft.action).tasks[0].title.includes('Перекрафт'), true)
+    assert.equal(parseCommand('translate Russian').ok, false)
+  })
+
+  await test('locale source, custom language and translation UI are wired', () => {
+    const ru = JSON.parse(readFileSync(new URL('../locale/ui.ru.json', import.meta.url), 'utf8'))
+    const en = JSON.parse(readFileSync(new URL('../locale/ui.en.json', import.meta.url), 'utf8'))
+    assert.equal(Object.keys(ru).length, 369)
+    assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort())
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(client, /maxLength: 150/)
+    assert.match(client, /language-custom/)
+    assert.match(client, /translate`\)|translation\.start/)
+    const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert.match(index, /mode === 'custom'/)
+    assert.match(index, /translation'\]/)
+    assert.match(index, /locale\/ui\.ru\.json/)
+    const instruction = readFileSync(new URL('../prompts/modes/translation.md', import.meta.url), 'utf8')
+    assert.match(instruction, /Единственный источник/)
+    assert.match(instruction, /\.bak/)
+    assert.match(instruction, /перекрафт русского запрещён|Русский файл/)
   })
 
   console.log(`\n${passed} tests passed`)
