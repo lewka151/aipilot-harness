@@ -37,6 +37,7 @@ window.__ModuleLoader__.load({
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
+    // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     const en = {
   "mode.architecture": "Architecture",
   "mode.plan": "Plan",
@@ -418,7 +419,13 @@ window.__ModuleLoader__.load({
   "web.2fa.uri": "otpauth:// URI",
   "web.2fa.code": "App code",
   "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code.",
-  "web.2fa.qr": "QR code for setup"
+  "web.2fa.qr": "QR code for setup",
+  "settings.notes": "MCP for Markdown",
+  "settings.notes.hint": "Store documentation and long reports in the connected NoteDiscovery MCP vault. The MCP API key lives in credentials, not in AI Pilot.",
+  "settings.notes.enabled": "Use the MCP vault",
+  "settings.notes.server": "MCP server name",
+  "settings.notes.root": "Root folder",
+  "settings.notes.save": "Save MCP"
 }
     const ru = {
   "mode.architecture": "Архитектура",
@@ -801,7 +808,13 @@ window.__ModuleLoader__.load({
   "web.2fa.uri": "Ссылка otpauth://",
   "web.2fa.code": "Код из приложения",
   "web.2fa.setupHint": "Отсканируйте QR в приложении или введите секрет вручную, затем подтвердите 6-значный код.",
-  "web.2fa.qr": "QR-код для подключения"
+  "web.2fa.qr": "QR-код для подключения",
+  "settings.notes": "MCP для Markdown",
+  "settings.notes.hint": "Храните документацию и долгие отчёты в подключённом MCP-хранилище NoteDiscovery. API-ключ MCP хранится в credentials, не в AI Pilot.",
+  "settings.notes.enabled": "Использовать MCP-хранилище",
+  "settings.notes.server": "Имя MCP-сервера",
+  "settings.notes.root": "Корневая папка",
+  "settings.notes.save": "Сохранить MCP"
 }
 
     const CSS = [
@@ -2045,6 +2058,15 @@ window.__ModuleLoader__.load({
             ? source.language.label.slice(0, 150)
             : '',
         },
+        notes: {
+          enabled: source.notes !== null && typeof source.notes === 'object' ? source.notes.enabled !== false : true,
+          server: source.notes !== null && typeof source.notes === 'object' && typeof source.notes.server === 'string'
+            ? source.notes.server.slice(0, 64)
+            : 'notediscovery',
+          root: source.notes !== null && typeof source.notes === 'object' && typeof source.notes.root === 'string'
+            ? source.notes.root.slice(0, 200)
+            : 'ai pilot',
+        },
         server: {
           enabled: source.server !== null && typeof source.server === 'object' && source.server.enabled === true,
           host: source.server !== null && typeof source.server === 'object' && typeof source.server.host === 'string' ? source.server.host : '',
@@ -2644,6 +2666,7 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState(null)
       const [promptDrafts, setPromptDrafts] = React.useState({})
       const [finalDraft, setFinalDraft] = React.useState(null)
+      const [notesDraft, setNotesDraft] = React.useState(null)
       const [memoryDraft, setMemoryDraft] = React.useState(null)
       const [addDraft, setAddDraft] = React.useState({ title: '', body: '' })
       const [resultState, setResultState] = React.useState({ loading: false, error: null, result: null })
@@ -2703,6 +2726,7 @@ window.__ModuleLoader__.load({
         if (config === null) return
         setLanguageMode(config.language.mode)
         setLanguageLabel(config.language.label ?? '')
+        setNotesDraft({ ...config.notes })
       }, [config])
 
       React.useEffect(() => {
@@ -2908,8 +2932,16 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const setup2fa = () => run('2fa-setup', async () => {
-        const data = await requestApi('web.twoFactor.setup', {})
+      const saveNotes = () => {
+        if (notesDraft === null) return
+        run('notes.save', async () => {
+          await requestApi('notes.save', notesDraft)
+          await reload()
+          if (alive.current) setNotice(t('settings.saved'))
+        })
+      }
+
+      const setup2fa = () => run('2fa-setup', async () => {        const data = await requestApi('web.twoFactor.setup', {})
         if (!alive.current) return
         setTwoFactorSetup({ secret: data.secret ?? '', uri: data.otpauth ?? '', qr: data.qrSvg ?? '', notice: null })
         setTwoFactorCode('')
@@ -3214,6 +3246,28 @@ window.__ModuleLoader__.load({
             })
           }, { disabled })) : null,
         languageMode !== 'ru' && languageMode !== 'auto' ? h('p', { className: 'dsh-aipilot-empty' }, t('settings.language.translationHint')) : null)
+
+      const notesSection = config === null || notesDraft === null ? null : h('section', { key: 'notes', className: 'dsh-aipilot-section' },
+        sectionHead(t('settings.notes'), t('settings.notes.hint')),
+        h('div', { className: 'dsh-aipilot-checks' },
+          check('notes-enabled', t('settings.notes.enabled'), notesDraft.enabled, value => setNotesDraft(previous => ({ ...previous, enabled: value })))),
+        field('notes-server', t('settings.notes.server'), h('input', {
+          className: 'dsh-aipilot-input',
+          type: 'text',
+          maxLength: 64,
+          value: notesDraft.server,
+          disabled,
+          onChange: event => setNotesDraft(previous => ({ ...previous, server: event.target.value.slice(0, 64) })),
+        })),
+        field('notes-root', t('settings.notes.root'), h('input', {
+          className: 'dsh-aipilot-input',
+          type: 'text',
+          maxLength: 200,
+          value: notesDraft.root,
+          disabled,
+          onChange: event => setNotesDraft(previous => ({ ...previous, root: event.target.value.slice(0, 200) })),
+        })),
+        h('div', { className: 'dsh-aipilot-row-actions' }, smallBtn('notes-save', t('settings.notes.save'), saveNotes)))
 
       const finalSection = finalDraft === null ? null : h('section', { key: 'final', className: 'dsh-aipilot-section' },
         sectionHead(t('settings.final'), t('settings.final.hint')),
@@ -3618,6 +3672,7 @@ window.__ModuleLoader__.load({
             modeSection,
             textsSection,
             languageSection,
+            notesSection,
             workflowSection,
             updateSection,
             finalSection,

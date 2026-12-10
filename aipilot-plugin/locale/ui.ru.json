@@ -379,5 +379,11 @@
   "web.2fa.uri": "Ссылка otpauth://",
   "web.2fa.code": "Код из приложения",
   "web.2fa.setupHint": "Отсканируйте QR в приложении или введите секрет вручную, затем подтвердите 6-значный код.",
-  "web.2fa.qr": "QR-код для подключения"
+  "web.2fa.qr": "QR-код для подключения",
+  "settings.notes": "MCP для Markdown",
+  "settings.notes.hint": "Храните документацию и долгие отчёты в подключённом MCP-хранилище NoteDiscovery. API-ключ MCP хранится в credentials, не в AI Pilot.",
+  "settings.notes.enabled": "Использовать MCP-хранилище",
+  "settings.notes.server": "Имя MCP-сервера",
+  "settings.notes.root": "Корневая папка",
+  "settings.notes.save": "Сохранить MCP"
 }

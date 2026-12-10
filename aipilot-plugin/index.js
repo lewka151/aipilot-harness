@@ -189,6 +189,8 @@ export function notesPromptText(notes) {
     `Start at \`${root}/00_Оглавление.md\`; put a new topic in \`${root}/База знаний/\` and register it in that section's `
       + `Индекс note, and record a significant action in \`${root}/Журнал/\`.`,
     'Link notes as `[[Note name]]`: links by name resolve, `[[Folder/Note]]` does not.',
+    `Store durable documentation and long reports as Markdown in \`${root}/Документация/\` (create it when needed), ` +
+      'and link the relevant note from the index. Prefer this MCP storage over ad-hoc files for user-facing documentation.',
     'Never write passwords, tokens, or API keys into notes — only credential reference names.',
     'If the MCP tools are missing or a call fails, say so plainly; never invent note content or claim a note was written.',
   ].join('\n')
@@ -885,6 +887,16 @@ function getNotesSettings(db) {
     server: server === '' ? DEFAULT_NOTES.server : server,
     root: root === '' ? DEFAULT_NOTES.root : root,
   }
+}
+
+function setNotesSettings(db, input) {
+  const server = String(input?.server ?? DEFAULT_NOTES.server).trim()
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(server)) throw new Error('invalid MCP server name')
+  const root = String(input?.root ?? DEFAULT_NOTES.root).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').trim().slice(0, 200)
+  if (root === '' || root.split('/').some(part => part === '' || part === '..')) throw new Error('invalid notes root')
+  const next = { enabled: input?.enabled !== false, server, root }
+  setSetting(db, 'notes', next)
+  return getNotesSettings(db)
 }
 
 function getLanguageSettings(db) {
@@ -5064,6 +5076,7 @@ function handleAipilotApi(db, req, res, options = {}) {
       || action === 'web.twoFactor.setup'
       || action === 'web.twoFactor.enable'
       || action === 'web.twoFactor.disable'
+      || action === 'notes.save'
       || action === 'project.save'
       || action === 'project.init'
     )) {
@@ -5119,6 +5132,7 @@ function handleAipilotApi(db, req, res, options = {}) {
           memory: getMemorySettings(db),
           gitSync: getGitSyncConfig(db),
           language: getLanguageSettings(db),
+          notes: getNotesSettings(db),
           server: getServerConfig(db),
           ...(webClient ? {} : { web: await webConfigView(db) }),
           tokenStats: tokenStats(db),
@@ -5207,6 +5221,10 @@ function handleAipilotApi(db, req, res, options = {}) {
       }
       if (action === 'language.save') {
         sendJson(res, 200, { ok: true, language: setLanguageSettings(db, input) })
+        return
+      }
+      if (action === 'notes.save') {
+        sendJson(res, 200, { ok: true, notes: setNotesSettings(db, input) })
         return
       }
       if (action === 'server.get') {

@@ -3,6 +3,17 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.13.2
+
+- **MCP Markdown storage:** Settings now expose the MCP notes base: enable,
+  MCP server name (`notediscovery`) and root folder (`ai pilot`); `notes.save`
+  persists the choice and `config.get` returns it. Documentation is stored as
+  Markdown under `<root>/Документация/`.
+- The NoteDiscovery MCP connection already uses
+  `Bearer ${credential:NOTEDISCOVERY_API_KEY}`; the API key stays in the DSH
+  credentials file and is not written to the AI Pilot database or repository.
+- Tests: 54 orchestrator and 51 web-server.
+
 ## 1.13.1
 
 - **2FA QR:** the setup response now renders the `otpauth://` URI as a scannable

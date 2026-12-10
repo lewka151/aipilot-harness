@@ -379,5 +379,11 @@
   "web.2fa.uri": "otpauth:// URI",
   "web.2fa.code": "App code",
   "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code.",
-  "web.2fa.qr": "QR code for setup"
+  "web.2fa.qr": "QR code for setup",
+  "settings.notes": "MCP for Markdown",
+  "settings.notes.hint": "Store documentation and long reports in the connected NoteDiscovery MCP vault. The MCP API key lives in credentials, not in AI Pilot.",
+  "settings.notes.enabled": "Use the MCP vault",
+  "settings.notes.server": "MCP server name",
+  "settings.notes.root": "Root folder",
+  "settings.notes.save": "Save MCP"
 }
