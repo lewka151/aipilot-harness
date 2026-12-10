@@ -4,8 +4,13 @@ import net from 'node:net'
 import { once } from 'node:events'
 import {
   createWebServer,
+  generateTotpSecret,
   normalizeWebConfig,
+  otpauthUri,
+  publicWebConfig,
+  totpCode,
   verifySessionCookie,
+  verifyTotp,
   verifyWebPassword,
   webAccessUrls,
 } from '../web-server.js'
@@ -114,6 +119,19 @@ ok('default access is local', defaults.access === 'local')
 ok('default port is 3331', defaults.port === 3331)
 ok('local URLs include loopback', webAccessUrls(defaults).includes('http://127.0.0.1:3331/'))
 ok('LAN URLs include loopback and a LAN address', webAccessUrls({ ...defaults, access: 'lan', port: 4567 }).length >= 2)
+
+const rfcSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+ok('TOTP matches the RFC 6238 SHA-1 vector', totpCode(rfcSecret, 59_000) === '287082')
+ok('TOTP accepts the current code', verifyTotp(rfcSecret, '287082', 1, 59_000) === true)
+ok('TOTP rejects a wrong code', verifyTotp(rfcSecret, '000000', 1, 59_000) === false)
+const generatedSecret = generateTotpSecret()
+ok('generated TOTP secret is base32', /^[A-Z2-7]{16,}$/.test(generatedSecret))
+const uri = otpauthUri(generatedSecret, 'admin', 'AI Pilot')
+ok('otpauth URI carries the TOTP secret', uri.includes('otpauth://totp/') && uri.includes(generatedSecret))
+const twoFactorConfig = normalizeWebConfig({ twoFactorEnabled: true, twoFactorSecret: rfcSecret })
+ok('2FA config round-trips', twoFactorConfig.twoFactorEnabled === true && twoFactorConfig.twoFactorSecret === rfcSecret)
+const publicConfig = publicWebConfig(twoFactorConfig, { running: true })
+ok('public web config hides the 2FA secret', publicConfig.twoFactorEnabled === true && publicConfig.twoFactorSecret === undefined)
 
 await assert.rejects(() => manager.setEnabled(true), /password/)
 ok('enabling without a password is rejected', true)
@@ -239,6 +257,40 @@ const portClosed = await new Promise((resolve) => {
   socket.on('error', () => resolve(true))
 })
 ok('port is closed after stop', portClosed === true)
+
+const tfPort = port + 1
+let tfStored = normalizeWebConfig({
+  enabled: true,
+  port: tfPort,
+  password: 'secret123',
+  twoFactorEnabled: true,
+  twoFactorSecret: rfcSecret,
+})
+const tfManager = createWebServer({
+  readConfig: () => tfStored,
+  writeConfig: (next) => { tfStored = next },
+  targetOrigin: () => targetOrigin,
+  bootstrapAuth: async () => 'dsh-auth-test=seed',
+  version: 'test',
+})
+await tfManager.save({ ...tfStored, enabled: true })
+const twoFactorPage = await fetch(`http://127.0.0.1:${tfPort}/__aipilot/login`)
+const twoFactorHtml = await twoFactorPage.text()
+ok('2FA login page asks for a code', twoFactorHtml.includes('name="code"'))
+const wrongCode = await fetch(`http://127.0.0.1:${tfPort}/__aipilot/login`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams({ username: 'admin', password: 'secret123', code: '000000' }),
+})
+ok('wrong 2FA code is rejected', wrongCode.status === 401)
+const correctCode = await fetch(`http://127.0.0.1:${tfPort}/__aipilot/login`, {
+  method: 'POST',
+  redirect: 'manual',
+  headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams({ username: 'admin', password: 'secret123', code: totpCode(rfcSecret) }),
+})
+ok('correct 2FA code redirects', correctCode.status === 303)
+await tfManager.close()
 
 await manager.close()
 target.closeAllConnections?.()

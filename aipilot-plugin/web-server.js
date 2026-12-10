@@ -32,6 +32,8 @@ export const DEFAULT_WEB_CONFIG = Object.freeze({
   sessionHours: 12,
   publicUrl: '',
   trustProxy: false,
+  twoFactorEnabled: false,
+  twoFactorSecret: '',
 })
 
 const MIN_PASSWORD = 8
@@ -124,6 +126,85 @@ export function verifyWebPassword(config, password) {
   }
 }
 
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+
+/** Encode bytes as RFC 4648 base32 without padding. */
+export function base32Encode(bytes) {
+  let bits = 0
+  let value = 0
+  let out = ''
+  for (const byte of bytes) {
+    value = (value << 8) | byte
+    bits += 8
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31]
+      bits -= 5
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31]
+  return out
+}
+
+/** Decode RFC 4648 base32; spaces, dashes and padding are ignored. */
+export function base32Decode(input) {
+  const text = String(input ?? '').toUpperCase().replace(/[\s=-]/g, '')
+  let bits = 0
+  let value = 0
+  const out = []
+  for (const char of text) {
+    const index = BASE32_ALPHABET.indexOf(char)
+    if (index < 0) throw new Error('invalid base32 secret')
+    value = (value << 5) | index
+    bits += 5
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff)
+      bits -= 8
+    }
+  }
+  return Buffer.from(out)
+}
+
+export function generateTotpSecret(bytes = 20) {
+  return base32Encode(randomBytes(Math.max(10, Math.min(64, Number(bytes) || 20))))
+}
+
+/** RFC 6238 TOTP, SHA-1, 6 digits, 30-second period. */
+export function totpCode(secret, now = Date.now(), period = 30, digits = 6) {
+  const counter = Math.floor(now / 1000 / period)
+  const buffer = Buffer.alloc(8)
+  buffer.writeBigUInt64BE(BigInt(counter))
+  const mac = createHmac('sha1', base32Decode(secret)).update(buffer).digest()
+  const offset = mac[mac.length - 1] & 0x0f
+  const binary = ((mac[offset] & 0x7f) << 24)
+    | ((mac[offset + 1] & 0xff) << 16)
+    | ((mac[offset + 2] & 0xff) << 8)
+    | (mac[offset + 3] & 0xff)
+  return String(binary % (10 ** digits)).padStart(digits, '0')
+}
+
+/** Accept the current code and one adjacent time step in each direction. */
+export function verifyTotp(secret, code, window = 1, now = Date.now()) {
+  if (typeof secret !== 'string' || secret === '' || !/^\d{6}$/.test(String(code ?? ''))) return false
+  const expected = String(code)
+  for (let offset = -Math.abs(window); offset <= Math.abs(window); offset += 1) {
+    const candidate = totpCode(secret, now + offset * 30_000)
+    if (candidate.length === expected.length && timingSafeEqual(Buffer.from(candidate), Buffer.from(expected))) return true
+  }
+  return false
+}
+
+export function otpauthUri(secret, account = 'admin', issuer = 'AI Pilot') {
+  const label = encodeURIComponent(`${issuer}:${account}`)
+  const params = new URLSearchParams({
+    secret,
+    issuer,
+    algorithm: 'SHA1',
+    digits: '6',
+    period: '30',
+  })
+  return `otpauth://totp/${label}?${params.toString()}`
+}
+
 export function normalizeWebConfig(input, previous = DEFAULT_WEB_CONFIG) {
   const source = input !== null && typeof input === 'object' ? input : {}
   const access = normaliseAccess(source.access, previous.access)
@@ -146,6 +227,12 @@ export function normalizeWebConfig(input, previous = DEFAULT_WEB_CONFIG) {
     sessionHours: clampInt(source.sessionHours ?? previous.sessionHours, 1, 168, DEFAULT_WEB_CONFIG.sessionHours),
     publicUrl: normalisePublicUrl(source.publicUrl ?? previous.publicUrl),
     trustProxy: source.trustProxy === undefined ? previous.trustProxy === true : source.trustProxy === true,
+    twoFactorEnabled: source.twoFactorEnabled === undefined
+      ? previous.twoFactorEnabled === true
+      : source.twoFactorEnabled === true,
+    twoFactorSecret: typeof source.twoFactorSecret === 'string'
+      ? source.twoFactorSecret.replace(/[^A-Z2-7]/gi, '').toUpperCase().slice(0, 128)
+      : (typeof previous.twoFactorSecret === 'string' ? previous.twoFactorSecret : ''),
   }
 }
 
@@ -161,6 +248,7 @@ export function publicWebConfig(config, status = {}) {
     sessionHours: config.sessionHours,
     publicUrl: config.publicUrl,
     trustProxy: config.trustProxy,
+    twoFactorEnabled: config.twoFactorEnabled === true,
     running: status.running === true,
     startedAt: status.startedAt ?? '',
     error: status.error ?? '',
@@ -326,9 +414,11 @@ button:active{transform:translateY(1px)}
     <input id="username" name="username" autocomplete="username" required value="${escapeHtml(config.username)}">
     <label for="password">Пароль</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    ${config.twoFactorEnabled ? `<label for="code">Код 2FA</label>
+    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="6 цифр">` : ''}
     <button type="submit">Войти</button>
   </form>
-  <p class="note">Пароль задаётся в AI Pilot → Настройки → Веб-сервер. Сессия действует ${config.sessionHours} ч.</p>
+  <p class="note">Пароль задаётся в AI Pilot → Настройки → Веб-сервер.${config.twoFactorEnabled ? ' Включена двухфакторная авторизация.' : ''} Сессия действует ${config.sessionHours} ч.</p>
 </main>
 </body>
 </html>`
@@ -543,6 +633,12 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
     if (username !== config.username || !verifyWebPassword(config, password)) {
       failLogin(ip)
       sendHtml(res, 401, loginPage(config, next, 'Неверный логин или пароль.'))
+      return
+    }
+    const code = form.get('code') ?? ''
+    if (config.twoFactorEnabled && !verifyTotp(config.twoFactorSecret, code)) {
+      failLogin(ip)
+      sendHtml(res, 401, loginPage(config, next, 'Неверный или просроченный код 2FA.'))
       return
     }
     clearLogin(ip)

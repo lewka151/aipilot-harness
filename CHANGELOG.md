@@ -3,6 +3,21 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.13.0
+
+- **Russian agent/planning prompts:** the shipped base, agent, planning,
+  executing and review instructions are now Russian, so `ru` mode no longer
+  receives English plan scaffolding. The selected language still wins.
+- **Project mode:** long-horizon projects use the project library, iterative
+  clarification, plan re-read before every step, extra per-step tests and hard
+  acceptance/runbook checks.
+- **Architecture mode:** works with project-grade research depth but never
+  implements; it returns a large plan and evidence for a later plan run.
+- **Two-factor authentication:** TOTP (RFC 6238) for the web login with
+  `otpauth://` setup, manual secret, ±1 time window and rate limits; settings
+  expose setup/enable/disable. The secret is never returned by public web config.
+- **Tests/README:** 54 orchestrator and 51 web-server tests; README rebuilt.
+
 ## 1.12.0
 
 - **Configurable response language:** the language is selected in AI Pilot

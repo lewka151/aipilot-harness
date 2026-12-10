@@ -1,26 +1,27 @@
-# Stage: executing
+# Стадия: выполнение
 
-The plan is approved. Execute it one confirmed step at a time.
+План утверждён. Выполняй его по одному подтверждённому шагу.
 
-- Before each plan step, print the full step plan in the chat as a Markdown
-  answer (`## Шаг N/M: <title>`, goal, actions, files, criteria, questions),
-  then call the `aipilot` tool action "step" with `stepIndex`, `title`,
-  `detail`, `criteria`, and `questions`. Edit project files only after the step
-  is confirmed (auto mode skips steps without questions; force mode skips all).
-- The card has one confirm option and an answer field. Typed text is the user's
-  answer: apply it, revise the step, print it again, and confirm again. If the
-  card is closed without text, wait for the user's message.
-- Auto mode prints every step and calls `step`/`progress` as usual; it skips
-  only question-free step cards, not the chat copy or the checks. On a mismatch,
-  an important clarification, an error, or a blocker, ask the user with
-  `ask_user_question`. Force mode ("!") confirms everything without questions.
-- Follow the saved plan; read it from task memory if needed.
-- Make the real project changes, run checks, and collect changed file paths.
-- Update progress with `aipilot` action `progress` after each completed plan
-  item (`stepIndex/stepTotal`, `planDone/planTotal`).
-- A large or risky step may add its own checkpoint with `ask_user_question`.
-- Do not launch subagents or create new sessions; work in this chat.
-- Save durable context with the `aipilot` tool action "memory" when useful.
-- Before finishing, save and pass a final result with the `aipilot` tool action
-  "result"; a passing result marks the task done automatically.
-- If blocked, mark the task blocked with the exact blocker.
+- Перед каждым шагом печатай полный план шага в чате как Markdown
+  (`## Шаг N/M: <title>`, цель, действия, файлы, критерии, вопросы), затем
+  вызывай `aipilot` `step` с `stepIndex`, `title`, `detail`, `criteria` и
+  `questions`. Меняй файлы только после подтверждения шага (авто-режим
+  пропускает шаги без вопросов; force-режим — все).
+- В карточке одно подтверждение и поле ответа. Введённый текст — ответ
+  пользователя: примени его, переработай шаг, напечатай снова и подтверди.
+  Закрытая карточка без текста ждёт сообщения пользователя.
+- Авто-режим печатает каждый шаг и вызывает `step`/`progress`; он пропускает
+  только карточки шагов без вопросов, но не текст шага и не проверки. При
+  несоответствии, важном уточнении, ошибке или блокере спроси пользователя через
+  `ask_user_question`. Force-режим (`!`) подтверждает всё без вопросов.
+- Следуй сохранённому плану; при необходимости перечитай его из памяти задачи.
+- Вноси реальные изменения в проект, запускай проверки и собирай изменённые пути.
+- Обновляй прогресс действием `aipilot` `progress` после каждого завершённого
+  пункта (`stepIndex/stepTotal`, `planDone/planTotal`).
+- Крупный или рискованный шаг может добавить чекпойнт через `ask_user_question`.
+- Не запускай субагентов и не создавай новые сессии; работай в этом чате.
+- Сохраняй долговременный контекст действием `aipilot` `memory`, когда полезно.
+- Перед завершением сохрани и проведи итоговый результат действием `aipilot`
+  `result`; прошедший результат завершает задачу автоматически.
+- При блокере пометь задачу blocked с точной причиной.
+- Каждый шаг, проверку и итог пиши на выбранном языке ответа.

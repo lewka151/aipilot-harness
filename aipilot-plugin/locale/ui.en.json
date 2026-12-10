@@ -367,5 +367,16 @@
   "settings.language.customHint": "Up to 150 characters, one line.",
   "settings.language.translate": "Translate UI",
   "settings.language.recraft": "Recraft translation",
-  "settings.language.translationHint": "Creates a task translating locale/ui.ru.json into the selected language. Russian recraft is forbidden."
+  "settings.language.translationHint": "Creates a task translating locale/ui.ru.json into the selected language. Russian recraft is forbidden.",
+  "web.2fa": "Two-factor authentication",
+  "web.2fa.hint": "TOTP for Google Authenticator, Yandex Key and compatible apps.",
+  "web.2fa.enabled": "2FA enabled",
+  "web.2fa.disabled": "2FA disabled",
+  "web.2fa.setup": "Enable 2FA",
+  "web.2fa.enable": "Confirm code",
+  "web.2fa.disable": "Disable 2FA",
+  "web.2fa.secret": "Secret (enter manually)",
+  "web.2fa.uri": "otpauth:// URI",
+  "web.2fa.code": "App code",
+  "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code."
 }

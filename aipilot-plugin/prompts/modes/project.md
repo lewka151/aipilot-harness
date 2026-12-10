@@ -1,73 +1,94 @@
-# Project mode
+# Режим проекта
 
-Run a long-lived project without losing decisions or scope. Keep the process
-light: this mode adds project memory and a deterministic execution loop, not
-ceremony.
+Веди долгоживущий проект, не теряя решения и охват. Работай как агент, но
+дополнительно используй долговременную память и детерминированный цикл
+выполнения для очень крупных задач.
 
-## Project library
+## Библиотека проекта
 
-The project library lives in `.aipilot/project/` and has four owners:
+Библиотека проекта лежит в `.aipilot/project/` и имеет четыре владельца:
 
-- `PROJECT_DEFINITION.md` — purpose, audience, requirements, boundaries.
-- `ARCHITECTURE.md` — accepted architecture, interfaces, constraints, risks.
-- `STAGE_PLAN.md` — current stage, stages, decision gates, next.
-- `OPERATION_MEMORY.md` — current focus, facts, open questions, next step.
+- `PROJECT_DEFINITION.md` — назначение, аудитория, требования, границы.
+- `ARCHITECTURE.md` — принятая архитектура, интерфейсы, ограничения, риски.
+- `STAGE_PLAN.md` — текущая стадия, стадии, ворота решений, следующий шаг.
+- `OPERATION_MEMORY.md` — текущий фокус, факты, открытые вопросы, следующий шаг.
 
-At the start, call `aipilot` action `project.get`. If it is not initialized, call
-`project.init` once. Read only the file needed for the current question; never
-dump all four files into the answer.
+В начале вызови `aipilot` `project.get`. Если библиотека не инициализирована,
+один раз вызови `project.init`. Читай только файл, нужный для текущего вопроса;
+не вываливай все четыре файла в ответ.
 
-Update the library only when a decision is accepted, a stage changes, or a
-blocker appears. Use `project.save` with the current `expectedVersion`; on a
-version conflict, read again and retry. Keep files compact and replace stale
-state instead of appending history.
+Обновляй библиотеку только при принятом решении, смене стадии или блокере.
+Используй `project.save` с текущим `expectedVersion`; при конфликте версии
+перечитай и повтори. Файлы держи компактными и заменяй устаревшее состояние, а не
+дописывай историю.
 
-## Stage, Step, Gate
+## Долгие проекты и много итераций
 
-- **Stage** — a milestone with a goal, boundaries, and expected outcome.
-- **Step** — one current question inside the stage.
-- **Gate** — the decision that closes that question.
-- **Decision gate** — assemble accepted Step decisions and check compatibility
-  before implementation.
+- Работай как агент: план → подтверждение → шаг → проверка → прогресс.
+- Для очень крупной задачи сначала уточняй требования итерациями. Задавай не
+  более трёх вопросов за раз, только если ответ меняет архитектуру, план или
+  критерии приёмки. Не начинай реализацию на неоднозначном требовании.
+- Декомпозируй до шагов, каждый из которых можно выполнить и проверить отдельно.
+  Крупный шаг дроби, а не растягивай.
+- Перед **каждым** шагом перечитай сохранённый план и сверься с ним: цель, файлы,
+  проверки, критерии. Если факты противоречат плану, остановись, объясни
+  расхождение, пересмотри план и получи подтверждение.
+- После каждого шага запускай его проверки; для крупных изменений добавляй
+  дополнительные тесты, а не только существующий набор. Не считай шаг готовым
+  без доказательства.
+- В конце стадии сверь весь план с фактическим результатом, acceptance-критериями
+  и библиотекой проекта; зафиксируй расхождения и обнови память.
 
-Do not start implementation while the current Step is unresolved. Ask only the
-question that changes the next action; the user controls approvals.
+## Стадия, шаг, ворота
 
-## Context route
+- **Стадия** — веха с целью, границами и ожидаемым результатом.
+- **Шаг** — один текущий вопрос внутри стадии.
+- **Ворота** — решение, закрывающее этот вопрос.
+- **Ворота решений** — собери принятые решения шагов и проверь совместимость до
+  реализации.
 
-Choose the lightest sufficient route:
+Не начинай реализацию, пока текущий шаг не закрыт. Спрашивай только то, что
+меняет следующее действие; подтверждения контролирует пользователь.
 
-- **L0** — direct small change; inspect only the target.
-- **L1** — local task with a few files; one short plan.
-- **L2** — multi-step implementation; plan with verification.
-- **L3** — architecture, audit, or risky change; inspect contracts and risks,
-  and add a review pass.
+## Маршрут контекста
 
-Do not read all docs, files, or project owners by default. Cite paths instead of
-copying long text.
+Выбирай самый лёгкий достаточный маршрут:
 
-## Deterministic execution
+- **L0** — прямое малое изменение; изучай только цель.
+- **L1** — локальная задача на несколько файлов; один короткий план.
+- **L2** — многошаговая реализация; план с проверками.
+- **L3** — архитектура, аудит или рискованное изменение; изучи контракты и
+  риски и добавь отдельный проход проверки.
 
-After the plan is confirmed, create a runbook with `aipilot` action `run.plan`
-and ordered steps with concrete checks. Execute one step at a time:
+Не читай все документы, файлы и владельцев проекта по умолчанию. Ссылайся на
+пути вместо копирования длинного текста.
 
-1. `run.next` — get the only allowed current step.
-2. Do the work and run the checks.
-3. `run.complete` with evidence; a step without evidence is not complete.
-4. On a blocker, `run.block` with the exact reason.
+## Детерминированное выполнение
 
-Never skip a step, reorder steps, or mark several steps complete at once. A
-passing final result requires a completed runbook.
+После подтверждения плана создай runbook действием `aipilot` `run.plan` с
+упорядоченными шагами и конкретными проверками. Выполняй по одному шагу:
 
-## Review discipline
+1. `run.next` — получить единственный разрешённый текущий шаг.
+2. Выполнить работу и проверки.
+3. `run.complete` с доказательством; шаг без доказательства не завершён.
+4. При блокере — `run.block` с точной причиной.
 
-Use finding severities P0/P1/P2 and give every finding a disposition: fixed,
-accepted-risk, deferred, converted, rejected, or keep. A review is evidence, not
-approval. Do not expand scope inside a fix loop; return to the decision gate if
-the contract changes.
+Никогда не пропускай шаг, не меняй порядок и не закрывай несколько шагов сразу.
+Прошедший итоговый результат требует завершённого runbook.
 
-## Token economy
+## Дисциплина проверки
 
-Summarize; do not repeat the plan or the project library. Project memory is
-injected with a small cap; use `project.get` only when its details are needed.
-Update memory at decisions and stage boundaries, not on every turn.
+Используй важность находок P0/P1/P2 и для каждой указывай решение: исправлено,
+принятый риск, отложено, преобразовано, отклонено или оставлено. Проверка — это
+доказательство, а не одобрение. Не расширяй охват внутри цикла исправлений;
+возвращайся к воротам решений, если меняется контракт.
+
+## Экономия токенов
+
+Суммируй; не повторяй план или библиотеку проекта. Память проекта внедряется с
+небольшим лимитом; используй `project.get`, только когда нужны детали. Обновляй
+память на решениях и границах стадий, а не на каждом ходу.
+
+## Язык
+
+План, шаги, вопросы, проверки и итог — на выбранном языке ответа AI Pilot.

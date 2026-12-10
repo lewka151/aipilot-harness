@@ -367,5 +367,16 @@
   "settings.language.customHint": "До 150 символов, одна строка.",
   "settings.language.translate": "Перевести интерфейс",
   "settings.language.recraft": "Перекрафтить перевод",
-  "settings.language.translationHint": "Создаст задачу перевода locale/ui.ru.json на выбранный язык. Русский перекрафт запрещён."
+  "settings.language.translationHint": "Создаст задачу перевода locale/ui.ru.json на выбранный язык. Русский перекрафт запрещён.",
+  "web.2fa": "Двухфакторная авторизация",
+  "web.2fa.hint": "TOTP для Google Authenticator, Яндекс Ключа и совместимых приложений.",
+  "web.2fa.enabled": "2FA включена",
+  "web.2fa.disabled": "2FA выключена",
+  "web.2fa.setup": "Включить 2FA",
+  "web.2fa.enable": "Подтвердить код",
+  "web.2fa.disable": "Отключить 2FA",
+  "web.2fa.secret": "Секрет (введите вручную)",
+  "web.2fa.uri": "Ссылка otpauth://",
+  "web.2fa.code": "Код из приложения",
+  "web.2fa.setupHint": "Отсканируйте QR в приложении или введите секрет вручную, затем подтвердите 6-значный код."
 }

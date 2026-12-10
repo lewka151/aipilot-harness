@@ -58,8 +58,11 @@ import {
 import {
   createWebServer,
   DEFAULT_WEB_CONFIG,
+  generateTotpSecret,
   normalizeWebConfig,
+  otpauthUri,
   publicWebConfig,
+  verifyTotp,
   webAccessUrls,
 } from './web-server.js'
 
@@ -779,6 +782,32 @@ export async function upgradeShippedPromptsFromFiles(db) {
   const prompts = await loadPromptFiles()
   upgradeShippedPrompts(db, prompts)
   return prompts
+}
+
+/**
+ * One-time language migration for prompts shipped before 1.13.0. Only untouched
+ * English defaults (no Cyrillic) are replaced; user-written Russian/English
+ * prompts are left alone.
+ */
+export function upgradeLanguagePrompts(db, prompts) {
+  const english = /^(# AI Pilot operating context|# Agent mode|# Project mode|# Architecture mode|# Layout mode|# Plan mode|# Review mode|# Stage:)/
+  const rows = db.prepare('SELECT id, mode, body FROM prompts WHERE archived = 0').all()
+  for (const row of rows) {
+    const body = String(row.body ?? '')
+    if (!english.test(body)) continue
+    const source = String(prompts.modes?.[row.mode] ?? '').trim()
+    if (source !== '') updatePrompt(db, row.id, { body: source })
+  }
+  const texts = db.prepare('SELECT key, body FROM prompt_texts').all()
+  for (const row of texts) {
+    const body = String(row.body ?? '')
+    if (!english.test(body)) continue
+    const key = String(row.key)
+    const source = key === 'base'
+      ? String(prompts.base ?? '').trim()
+      : String(prompts.stages?.[key.replace(/^stage:/, '')] ?? '').trim()
+    if (source !== '') savePromptText(db, key, source)
+  }
 }
 
 function parseSetting(value, fallback) {
@@ -5016,6 +5045,9 @@ function handleAipilotApi(db, req, res, options = {}) {
       || action === 'web.status'
       || action === 'web.save'
       || action === 'web.setEnabled'
+      || action === 'web.twoFactor.setup'
+      || action === 'web.twoFactor.enable'
+      || action === 'web.twoFactor.disable'
       || action === 'project.save'
       || action === 'project.init'
     )) {
@@ -5104,6 +5136,41 @@ function handleAipilotApi(db, req, res, options = {}) {
         const manager = requireWebServerManager()
         const next = await manager.setEnabled(input.enabled)
         sendJson(res, 200, { ok: true, web: next })
+        return
+      }
+      if (action === 'web.twoFactor.setup') {
+        const manager = requireWebServerManager()
+        const current = getWebServerConfig(db)
+        const secret = generateTotpSecret()
+        const view = await manager.save({
+          ...current,
+          twoFactorEnabled: false,
+          twoFactorSecret: secret,
+        })
+        sendJson(res, 200, {
+          ok: true,
+          web: view,
+          secret,
+          otpauth: otpauthUri(secret, current.username, 'AI Pilot'),
+        })
+        return
+      }
+      if (action === 'web.twoFactor.enable') {
+        const manager = requireWebServerManager()
+        const current = getWebServerConfig(db)
+        if (current.twoFactorSecret === '') throw new Error('сначала сгенерируйте секрет 2FA')
+        if (!verifyTotp(current.twoFactorSecret, String(input.code ?? ''))) {
+          throw new Error('неверный или просроченный код 2FA')
+        }
+        const view = await manager.save({ ...current, twoFactorEnabled: true })
+        sendJson(res, 200, { ok: true, web: view })
+        return
+      }
+      if (action === 'web.twoFactor.disable') {
+        const manager = requireWebServerManager()
+        const current = getWebServerConfig(db)
+        const view = await manager.save({ ...current, twoFactorEnabled: false, twoFactorSecret: '' })
+        sendJson(res, 200, { ok: true, web: view })
         return
       }
       if (action === 'update.check') {
@@ -5416,6 +5483,7 @@ export async function apply(ctx) {
   const db = openDatabase()
   const sessions = ctx.get('sessions')
   seedDatabase(db, prompts)
+  upgradeLanguagePrompts(db, prompts)
   ensurePromptRevisions(db)
   upgradeLayoutPrompt(db, prompts)
   seedWorkflowSteps(db, prompts)

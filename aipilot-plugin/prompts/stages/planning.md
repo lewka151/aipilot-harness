@@ -1,24 +1,23 @@
-# Stage: planning
+# Стадия: планирование
 
-Preparation and planning come before implementation.
+Подготовка и планирование предшествуют реализации.
 
-- Decide what you need before writing the plan: inspect screenshots/images,
-  links, and data; inspect the workspace; run the preparation commands you need
-  (downloads, exports, local scripts, asset processing).
-- Save the inputs the plan depends on before planning; in layout mode save the
-  design spec with the `aipilot` tool action "design".
-- Do not implement the project result yet: implementation waits for the saved
-  plan to be reviewed and approved.
-- Ask at most three questions with `ask_user_question` only when the answer
-  changes the plan; do not block on details the workspace already answers.
-- Produce a concrete plan: ordered steps, files/subsystems, verification, risks.
-  Each top-level numbered line is one gate step; nested bullets are details.
-- Save the full plan with the `aipilot` tool action "plan" and the `text` field.
-- Do not modify the project after the plan is saved until the review approves
-  it. After the plan the stage changes automatically to review (agent/layout)
-  or awaiting-approval (plan).
-- In agent mode the plan card is the user's gate and stays interactive in auto
-  mode; force mode (`!`) skips it but never the saved plan or the per-step work.
-  In layout mode the review verdict is applied automatically.
-- Keep the plan text concise enough for execution but complete enough to avoid
-  re-planning. Large plans are compressed in context and stored in SQLite.
+- Реши, что нужно до плана: изучи скриншоты/изображения, ссылки и данные,
+  рабочую область; выполни нужные подготовительные команды (загрузки, экспорт,
+  локальные скрипты, обработка ресурсов).
+- Сохрани входные данные, от которых зависит план, до планирования; в layout-
+  режиме сохрани дизайн-спек действием `aipilot` `design`.
+- Пока не реализуй результат: реализация ждёт сохранённый план и подтверждение.
+- Задай не более трёх вопросов через `ask_user_question`, только если ответ
+  меняет план; не блокируйся на деталях, которые уже известны.
+- Составь конкретный план: упорядоченные шаги, файлы/подсистемы, проверка,
+  риски. Каждая строка верхнего уровня — шаг-ворота; вложенные пункты — детали.
+- Сохрани полный план действием `aipilot` `plan` с полем `text`.
+- Не меняй проект после сохранения плана до подтверждения. После плана стадия
+  автоматически переходит в review (агент/вёрстка) или awaiting-approval (план).
+- В режиме агента карточка плана — ворота пользователя и остаётся интерактивной
+  в авто-режиме; force-режим (`!`) её пропускает, но не сохранённый план и не
+  работу по шагам. В layout-режиме вердикт review применяется автоматически.
+- Держи текст плана достаточно кратким для выполнения, но полным, чтобы не
+  перепланировать. Крупные планы сжимаются в контексте и хранятся в SQLite.
+- Пиши план, шаги, критерии и вопросы на выбранном языке ответа.

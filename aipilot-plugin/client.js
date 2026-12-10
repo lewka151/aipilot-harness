@@ -35,6 +35,7 @@ window.__ModuleLoader__.load({
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
+    // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     const en = {
   "mode.architecture": "Architecture",
   "mode.plan": "Plan",
@@ -404,7 +405,18 @@ window.__ModuleLoader__.load({
   "settings.language.customHint": "Up to 150 characters, one line.",
   "settings.language.translate": "Translate UI",
   "settings.language.recraft": "Recraft translation",
-  "settings.language.translationHint": "Creates a task translating locale/ui.ru.json into the selected language. Russian recraft is forbidden."
+  "settings.language.translationHint": "Creates a task translating locale/ui.ru.json into the selected language. Russian recraft is forbidden.",
+  "web.2fa": "Two-factor authentication",
+  "web.2fa.hint": "TOTP for Google Authenticator, Yandex Key and compatible apps.",
+  "web.2fa.enabled": "2FA enabled",
+  "web.2fa.disabled": "2FA disabled",
+  "web.2fa.setup": "Enable 2FA",
+  "web.2fa.enable": "Confirm code",
+  "web.2fa.disable": "Disable 2FA",
+  "web.2fa.secret": "Secret (enter manually)",
+  "web.2fa.uri": "otpauth:// URI",
+  "web.2fa.code": "App code",
+  "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code."
 }
     const ru = {
   "mode.architecture": "Архитектура",
@@ -775,7 +787,18 @@ window.__ModuleLoader__.load({
   "settings.language.customHint": "До 150 символов, одна строка.",
   "settings.language.translate": "Перевести интерфейс",
   "settings.language.recraft": "Перекрафтить перевод",
-  "settings.language.translationHint": "Создаст задачу перевода locale/ui.ru.json на выбранный язык. Русский перекрафт запрещён."
+  "settings.language.translationHint": "Создаст задачу перевода locale/ui.ru.json на выбранный язык. Русский перекрафт запрещён.",
+  "web.2fa": "Двухфакторная авторизация",
+  "web.2fa.hint": "TOTP для Google Authenticator, Яндекс Ключа и совместимых приложений.",
+  "web.2fa.enabled": "2FA включена",
+  "web.2fa.disabled": "2FA выключена",
+  "web.2fa.setup": "Включить 2FA",
+  "web.2fa.enable": "Подтвердить код",
+  "web.2fa.disable": "Отключить 2FA",
+  "web.2fa.secret": "Секрет (введите вручную)",
+  "web.2fa.uri": "Ссылка otpauth://",
+  "web.2fa.code": "Код из приложения",
+  "web.2fa.setupHint": "Отсканируйте QR в приложении или введите секрет вручную, затем подтвердите 6-значный код."
 }
 
     const CSS = [
@@ -2630,6 +2653,8 @@ window.__ModuleLoader__.load({
       const [textsDraft, setTextsDraft] = React.useState({})
       const [languageMode, setLanguageMode] = React.useState('ru')
       const [languageLabel, setLanguageLabel] = React.useState('')
+      const [twoFactorSetup, setTwoFactorSetup] = React.useState({ secret: '', uri: '', notice: null })
+      const [twoFactorCode, setTwoFactorCode] = React.useState('')
       const alive = React.useRef(true)
       const busyRef = React.useRef(null)
 
@@ -2877,6 +2902,30 @@ window.__ModuleLoader__.load({
           if (alive.current) setNotice(t('settings.saved'))
         })
       }
+
+      const setup2fa = () => run('2fa-setup', async () => {
+        const data = await requestApi('web.twoFactor.setup', {})
+        if (!alive.current) return
+        setTwoFactorSetup({ secret: data.secret ?? '', uri: data.otpauth ?? '', notice: null })
+        setTwoFactorCode('')
+        await reloadConfig()
+      })
+      const enable2fa = () => run('2fa-enable', async () => {
+        await requestApi('web.twoFactor.enable', { code: twoFactorCode.trim() })
+        if (!alive.current) return
+        setTwoFactorSetup({ secret: '', uri: '', notice: null })
+        setTwoFactorCode('')
+        await reloadConfig()
+        if (alive.current) setNotice(t('settings.saved'))
+      })
+      const disable2fa = () => run('2fa-disable', async () => {
+        await requestApi('web.twoFactor.disable', {})
+        if (!alive.current) return
+        setTwoFactorSetup({ secret: '', uri: '', notice: null })
+        setTwoFactorCode('')
+        await reloadConfig()
+        if (alive.current) setNotice(t('settings.saved'))
+      })
 
       const saveMemory = () => {
         if (memoryDraft === null) return
@@ -3407,7 +3456,31 @@ window.__ModuleLoader__.load({
             ? h('span', { className: 'dsh-aipilot-label' }, t('web.noUrl'))
             : webUrls.map(url => h('a', { key: url, href: url, target: '_blank', rel: 'noreferrer' }, url))),
         h('div', { className: 'dsh-aipilot-row-actions' },
-          smallBtn('web-open', t('settings.web.open'), () => window.dispatchEvent(new CustomEvent('aipilot:web-open')))))
+          smallBtn('web-open', t('settings.web.open'), () => window.dispatchEvent(new CustomEvent('aipilot:web-open')))),
+        h('div', { className: 'dsh-aipilot-web-url' },
+          h('strong', null, t('web.2fa') + ': ' + (webInfo?.twoFactorEnabled === true ? t('web.2fa.enabled') : t('web.2fa.disabled')))),
+        h('p', { className: 'dsh-aipilot-empty' }, t('web.2fa.hint')),
+        webInfo?.twoFactorEnabled === true
+          ? h('div', { className: 'dsh-aipilot-row-actions' }, smallBtn('2fa-disable', t('web.2fa.disable'), disable2fa, { disabled }))
+          : h('div', { className: 'dsh-aipilot-row-actions' }, smallBtn('2fa-setup', t('web.2fa.setup'), setup2fa, { disabled })),
+        twoFactorSetup.secret === '' ? null : h('div', { className: 'dsh-aipilot-web-2fa' },
+          h('p', { className: 'dsh-aipilot-empty' }, t('web.2fa.setupHint')),
+          h('label', { className: 'dsh-aipilot-label' }, t('web.2fa.secret')),
+          h('code', { className: 'dsh-aipilot-code', tabIndex: 0 }, twoFactorSetup.secret),
+          h('label', { className: 'dsh-aipilot-label' }, t('web.2fa.uri')),
+          h('a', { href: twoFactorSetup.uri, className: 'dsh-aipilot-web-url' }, twoFactorSetup.uri),
+          field('2fa-code', t('web.2fa.code'), h('input', {
+            className: 'dsh-aipilot-input',
+            type: 'text',
+            inputMode: 'numeric',
+            maxLength: 6,
+            value: twoFactorCode,
+            disabled,
+            placeholder: '000000',
+            onChange: event => setTwoFactorCode(event.target.value.replace(/\D/g, '').slice(0, 6)),
+          })),
+          h('div', { className: 'dsh-aipilot-row-actions' },
+            smallBtn('2fa-enable', t('web.2fa.enable'), enable2fa, { disabled: disabled || twoFactorCode.length !== 6 }))))
 
       const tokenSection = config === null ? null : h('section', { key: 'tokens', className: 'dsh-aipilot-section' },        sectionHead(t('settings.tokens'), t('settings.tokens.hint', {
           budget: String(config.memory.maxPromptTokens),
