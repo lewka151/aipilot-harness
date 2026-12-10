@@ -22,8 +22,10 @@ optional history server.
 - Do not commit `node_modules/`, `.aipilot/`, databases, logs, `.env`, tokens, or
   generated archives.
 - Run the checks above before opening a pull request; CI runs the same commands.
-- New strings must be added to both `locale/ru.json`-equivalent client
-  dictionaries (`ru` and `en`) in `client.js`.
+- New strings must be added to both `ui-locale/` dictionaries (`en.json` and
+  `ru.json`) via `npm run sync:locales`; the generated block in `client.js` is
+  checked by `npm run check:locales`.
+- Whale art lives in `whale/`; after changing an SVG run `npm run sync:whale`.
 
 ## Manual verification
 

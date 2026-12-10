@@ -3,7 +3,10 @@ import http from 'node:http'
 import net from 'node:net'
 import { once } from 'node:events'
 import {
+  beginTwoFactorSetup,
+  confirmTwoFactorSetup,
   createWebServer,
+  disableTwoFactor,
   generateTotpSecret,
   normalizeWebConfig,
   otpauthUri,
@@ -132,6 +135,26 @@ const twoFactorConfig = normalizeWebConfig({ twoFactorEnabled: true, twoFactorSe
 ok('2FA config round-trips', twoFactorConfig.twoFactorEnabled === true && twoFactorConfig.twoFactorSecret === rfcSecret)
 const publicConfig = publicWebConfig(twoFactorConfig, { running: true })
 ok('public web config hides the 2FA secret', publicConfig.twoFactorEnabled === true && publicConfig.twoFactorSecret === undefined)
+const legacyPending = normalizeWebConfig({ enabled: true, password: 'secret123', twoFactorEnabled: false, twoFactorSecret: rfcSecret })
+ok('legacy pending 2FA secret migrates to the pending field',
+  legacyPending.twoFactorEnabled === false && legacyPending.twoFactorSecret === '' && legacyPending.twoFactorPendingSecret === rfcSecret)
+const activeTwoFactor = normalizeWebConfig({ enabled: true, password: 'secret123', twoFactorEnabled: true, twoFactorSecret: rfcSecret })
+const startedTwoFactor = beginTwoFactorSetup(activeTwoFactor, generateTotpSecret())
+ok('starting a new setup keeps the active credential', startedTwoFactor.twoFactorEnabled === true && startedTwoFactor.twoFactorSecret === rfcSecret)
+ok('starting a new setup records a pending secret', startedTwoFactor.twoFactorPendingSecret !== '' && startedTwoFactor.twoFactorPendingSecret !== rfcSecret)
+const pendingPublic = publicWebConfig(startedTwoFactor, { running: false })
+ok('public web config reports pending without exposing secrets',
+  pendingPublic.twoFactorPending === true && pendingPublic.twoFactorSecret === undefined && pendingPublic.twoFactorPendingSecret === undefined)
+let rejectedCode = ''
+try { confirmTwoFactorSetup(startedTwoFactor, '000000', 59_000) } catch (error) { rejectedCode = error.message }
+ok('a wrong code leaves the active and pending credentials untouched',
+  rejectedCode.includes('неверный') && startedTwoFactor.twoFactorPendingSecret !== '')
+const confirmedTwoFactor = confirmTwoFactorSetup(startedTwoFactor, totpCode(startedTwoFactor.twoFactorPendingSecret, 59_000), 59_000)
+ok('a valid code promotes the pending secret',
+  confirmedTwoFactor.twoFactorEnabled === true && confirmedTwoFactor.twoFactorSecret === startedTwoFactor.twoFactorPendingSecret && confirmedTwoFactor.twoFactorPendingSecret === '')
+const resetTwoFactor = disableTwoFactor(confirmedTwoFactor)
+ok('disable clears both credentials',
+  resetTwoFactor.twoFactorEnabled === false && resetTwoFactor.twoFactorSecret === '' && resetTwoFactor.twoFactorPendingSecret === '')
 
 await assert.rejects(() => manager.setEnabled(true), /password/)
 ok('enabling without a password is rejected', true)

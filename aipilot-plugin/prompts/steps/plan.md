@@ -4,7 +4,8 @@ Turn the request and findings into an executable plan the user will confirm.
 
 - Number every execution step; each line names the actions, real files or
   subsystems, verification, and done criteria. Only top-level numbered lines
-  become gate steps; nested bullets are details of the step above.
+  become gate steps; nested bullets are details of the step above. Keep three
+  levels: stage → step → checks/files; do not mix the levels.
 - Scale the plan: a large build needs stages, files, interfaces, and risks; a
   stepwise knowledge task needs sections or facts and the questions each step
   answers; a small task needs one step.

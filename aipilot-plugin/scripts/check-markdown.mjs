@@ -57,16 +57,16 @@ const version = pkg.version
 const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
 if (!changelog.includes(`## ${version}`)) errors.push(`CHANGELOG.md: no section for ${version}`)
 const readme = readFileSync(join(root, 'README.md'), 'utf8')
-if (!readme.includes('54 теста') || !readme.includes('51 тест')) {
-  errors.push('README.md: expected 54 orchestrator and 51 web-access tests')
+if (!readme.includes('70 тестов') || !readme.includes('58 тестов')) {
+  errors.push('README.md: expected 70 orchestrator and 58 web-access tests')
 }
 const install = readFileSync(join(root, 'aipilot-plugin/INSTALL.md'), 'utf8')
-if (!install.includes('54 теста') || !install.includes('51 тест')) {
-  errors.push('INSTALL.md: expected 54 orchestrator and 51 web-access tests')
+if (!install.includes('70 тестов') || !install.includes('58 тестов')) {
+  errors.push('INSTALL.md: expected 70 orchestrator and 58 web-access tests')
 }
 const installEn = readFileSync(join(root, 'aipilot-plugin/INSTALL.en.md'), 'utf8')
-if (!installEn.includes('54 orchestrator') || !installEn.includes('51 web-access')) {
-  errors.push('INSTALL.en.md: expected 54 orchestrator and 51 web-access tests')
+if (!installEn.includes('70 orchestrator') || !installEn.includes('58 web-access')) {
+  errors.push('INSTALL.en.md: expected 70 orchestrator and 58 web-access tests')
 }
 
 if (errors.length > 0) {

@@ -3,6 +3,118 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.15.0
+
+- **Sidebar web button:** `dsh-aipilot-web-entry` no longer stretches the
+  icon-only web settings button; it keeps the fixed 30×30 sidebar geometry.
+- **Whale modes:** the whale can stay anchored to the left edge of the composer
+  (`anchor`, default) or roam the whole harness (`roam`). In roam mode it flees
+  when the pointer enters a 220 px radius; farther away it only drifts.
+- **Whale settings:** the AI Pilot settings section now shows both the enable
+  checkbox and the anchor/roam mode selector; `whale.save` persists the mode.
+- **Visible summary:** the task summary moved out of the collapsed «Подробно»
+  slot to a full-width row above it.
+- **Markdown reader:** plan/report/docs viewers now use a roomy NoteDiscovery-
+  style read-only typography (860 px reading column, spaced headings, lists,
+  blockquotes, scrollable code blocks, bordered tables, images) without edit
+  controls.
+
+## 1.14.4
+
+- **Continue is narrower:** the card button now appears only for an active task
+  in `error` or `stopped`; an ordinary `idle` between steps no longer shows it.
+- **Command refactor:** `/aipilot` parsing is alias-table driven with strict
+  argument checks. `status <id> active` is rejected, task ids are validated,
+  extra arguments produce a clear error, the hint lists every user-facing mode
+  and command, and `mode translation` is rejected (translation is started by
+  `translate`).
+- **Bigger, livelier whale:** the overlay is 128 px (96 px on mobile), floats
+  with a CSS keyframe animation, restarts the SVG on each state change, picks
+  random idle flourishes at 6–16 s intervals and switches the two work tiers at
+  4–8 s.
+
+## 1.14.3
+
+- **One-row task card:** the visible AI Pilot card now shows only the
+  `AI Pilot · mode` kicker, the task title and one «Подробно» row. Plan, steps,
+  stages, reviews and counts live inside that disclosure; the orchestrator
+  header/logo and duplicated metadata line are removed.
+- **Permanent harness whale:** a 14-state MIT whale from
+  `Win-Hao/seek-on-dsh` is embedded and pinned left of the composer next to the
+  AI Pilot panel. Thinking, work tiers, attention, review, done/error and idle
+  flourishes are mapped to task state; the whale is hidden in the web build.
+- **Whale settings:** AI Pilot settings gained a «Кит» section with a
+  «Показывать кита» toggle (on by default). `whale.get`/`whale.save` persist it;
+  the web version exposes neither the whale nor the setting.
+
+## 1.14.2
+
+- **Compact orchestrator:** the execution block is now four lines: header with
+  logo/whale, current plan item, current workflow step, and plan/step review
+  state. Lists, decomposition stages and `N/M` counters were removed; full data
+  stays in «Подробно». The whale shrinks to 36 px.
+- Tests updated for the compact block.
+
+## 1.14.1
+
+- **Metadata fix:** UI dictionaries moved from `locale/ui.*.json` to
+  `ui-locale/{en,ru}.json`. DSH reads every `locale/*.json` as language metadata
+  and rejected `ui.en.json`; `readPluginMeta` now returns title, description and
+  icon without an error.
+- **Metadata tests:** `scripts/package-meta.mjs` mirrors the DSH rules (language
+  ids, duplicate locales, `meta` fields, `detail`, icon size/type, exports,
+  bundle patch, UI key parity); `scripts/test-package-meta.mjs` covers 14
+  fixtures including the old layout with the exact DSH message.
+- **Chat corrections:** a user message sent while a task runs is recorded in the
+  task memory and wrapped with a correction contract, so the agent applies it
+  without restarting or losing confirmed steps.
+- **Continue button:** after an error, stop, or unfinished idle turn the card
+  offers «Продолжить»; `task.resume` sends a follow-up with `aipilot-phase`
+  source and no new task.
+- **AIP icon:** square two-tone `AIP` mark replaces the old network glyph in the
+  plugin metadata, trigger, task card and settings.
+- **Settings:** the web-server block is a full-width row with the button aligned
+  right (stacked on mobile); prompt, text and memory editors are much taller and
+  only scroll after a generous maximum.
+- **Thinking and details:** reasoning preview text is hidden; deep details stay
+  collapsed behind «Подробно».
+- **Orchestrator card:** interactive plan checklist, workflow steps,
+  `blueprint` decomposition and plan/step reviews above «Подробно».
+- **Progress removed:** the progress bar and percentage are deleted; the
+  execution block instead shows a whale animation mapped to working/done/error/
+  idle, vendored from `Win-Hao/seek-on-dsh` (MIT, `whale/LICENSE`).
+- **History pagination:** 50-row pages, `total`/`hasMore`, «Загрузить ещё».
+- **Leveled decomposition:** every mode plans in three levels: stage → step →
+  checks/files.
+- Tests: 14 package-metadata fixtures, 426 UI strings per locale.
+
+## 1.14.0
+
+- **Materials card:** the closing turn now shows an **AI Pilot materials** card
+  next to the changed-files block. Rows for the plan, report, result, checks,
+  files, task memory and design spec open the existing readable viewer
+  (`task.documents.get` supplies sizes and previews; full texts load on open).
+- **Progress bar and folded process:** the task card shows a completion bar with
+  a percentage; stage chips, step chips, the gate line and the repeated summary
+  move behind a collapsed `Процесс` / Process disclosure with per-task memory in
+  `sessionStorage`.
+- **All modes get steps:** workflow migration v3 seeds every user-facing mode
+  (including `project`, missing since 1.8.0) additively and idempotently, without
+  touching edited or disabled rows; the card falls back to numbered steps when a
+  mode's rows are unavailable.
+- **Scroll stability:** a plugin-side stick-to-bottom compensation keeps the
+  transcript at the floor while the AI Pilot card grows, and never pulls a
+  reader who scrolled up back down.
+- **Web settings:** the AI Pilot settings window keeps only the **Open web
+  server** button; status, URLs, refresh and two-factor authentication live in
+  the detailed web-server window.
+- **2FA fix:** setup uses a separate pending secret, so reconfiguring never
+  disables an active credential; the pending QR/secret is restored when the
+  window reopens; confirm/enable/disable are atomic; the public web config
+  exposes only `twoFactorPending` and never the secrets. Legacy configurations
+  with a secret stored next to `twoFactorEnabled: false` migrate to pending.
+- Tests: 59 orchestrator and 58 web-server tests; 408 UI strings per locale.
+
 ## 1.13.2
 
 - **MCP Markdown storage:** Settings now expose the MCP notes base: enable,

@@ -19,6 +19,21 @@ Windows, Linux, and macOS: [INSTALL.md](INSTALL.md) ·
 
 - Six modes: **Агент** (first, default), **Проект**, **Архитектура**, **План**,
   **Ревью**, **Вёрстка**.
+- **AIP mark:** square two-tone icon (`icon.svg`) and inline `AipilotLogo` in the
+  trigger, task card and settings.
+- **Chat corrections:** typing while a task runs records the correction in the
+  task memory and continues the task without resetting confirmed steps.
+- **Continue:** the card button appears only after `error`/`stopped` and calls
+  `task.resume` to continue from the last confirmed step.
+- **Task card:** the visible card is the `AI Pilot · mode` kicker, the task title
+  and one **Details** row; plan, steps, stages, reviews and counts live inside
+  that disclosure.
+- **Harness whale:** a permanent 128 px whale (96 px on mobile) maps 14 MIT
+  animations (thinking, two work tiers, attention, review, done/error, random
+  idle flourishes) to the task state. `anchor` (default) keeps it at the
+  composer's left edge; `roam` moves it across the harness, fleeing the pointer
+  within 220 px. It is hidden in the web build and can be switched off or moved
+  to another mode in AI Pilot settings (on by default).
 - **Project mode** keeps a versioned project library at `.aipilot/project/`
   (`PROJECT_DEFINITION`, `ARCHITECTURE`, `STAGE_PLAN`, `OPERATION_MEMORY`) and
   injects it only in this mode with a 3 000-character cap.
@@ -32,7 +47,24 @@ Windows, Linux, and macOS: [INSTALL.md](INSTALL.md) ·
 - **Web access:** an optional login-protected reverse proxy on port `3331`
   exposes the native DSH Web UI (projects, chats, questions, AI Pilot modes) to
   phones and other browsers. Off by default; the globe icon in the left sidebar
-  and the Web section in AI Pilot settings open the same configuration window.
+  and the **Open web server** button in AI Pilot settings open the same detailed
+  window (the settings section itself has only that button).
+- **2FA:** TOTP in the detailed web-server window. Setup keeps a separate
+  pending secret, restores the same QR when the window reopens, never disables an
+  active credential until the new code is confirmed, and exposes only
+  `twoFactorPending` in the public config.
+- **Materials card:** the closing turn lists the task's plan, report, result,
+  checks, files, memory and design spec next to the changed-files block; every
+  row opens a readable viewer.
+- **Progress and process:** the task card shows a visible summary row and one
+  **Details** row; stage/step chips and the gate line sit behind the disclosure.
+  The percentage progress bar is removed; the harness whale reflects the task
+  state.
+- **Markdown reader:** plans, reports and the `.md` browser use a roomy
+  NoteDiscovery-style read-only layout with a 860 px column, scrollable code
+  blocks and bordered tables; no edit controls.
+- **Stable scroll:** growing AI Pilot chrome keeps a reader who was at the
+  bottom pinned there and never pulls a reader who scrolled up.
 - Tasks are created automatically from user chat messages.
 - Plan → review → execute pipeline: layout auto-executes after approval, plan
   mode asks the user first.

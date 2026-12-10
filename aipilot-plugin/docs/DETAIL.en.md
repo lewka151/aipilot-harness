@@ -79,10 +79,18 @@ are available as tooltips.
 
 ### Web access
 
-The globe icon in the left sidebar and the **Web** section in AI Pilot settings
-open the same window. The settings button only opens it; it does not toggle the
-server. The server is off by default. Set a login and a password of at least 8
-characters, then press **Enable**.
+The globe icon in the left sidebar and the **Open web server** button in AI Pilot
+settings open the same detailed window. The settings section now contains only
+its heading and that button: status, URLs, refresh, credentials and 2FA moved
+into the web-server window. The server is off by default. Set a login and a
+password of at least 8 characters, then press **Enable**.
+
+2FA lives in the same window under "Two-factor authentication". **Enable 2FA**
+creates a pending secret and shows its QR and manual secret; closing and
+reopening the window restores the same pending QR. A six-digit code atomically
+promotes it. Reconfiguring never disables an active credential until the new
+code is confirmed; **Disable 2FA** clears both the active and pending secrets.
+The public web config exposes only `twoFactorPending`, never the secrets.
 
 - **This computer** — `127.0.0.1:3331`.
 - **Local network** — `0.0.0.0:3331`; a phone opens `http://<LAN-IP>:3331`.
@@ -284,11 +292,14 @@ SQLite and applied to every AI Pilot request as a `HARD REQUEST CONTRACT`:
 ### Request UI
 
 While AI Pilot is active, the task is shown with a `dsh-aipilot-message-trace`
-card: title, mode, progress (`Plan`, `Steps`, `Stage`), error or final summary,
-all 11 stages, and the mode workflow steps with `done` / `current` / `pending`
-states. **Details** opens the task report. While the task runs, the card is
-docked above the composer; when the task is done, the same card stays at the end
-of the assistant turn.
+card: the `AI Pilot · mode` kicker, the task title and one **Details** row. All
+current steps, stages, plan items and reviews live inside that disclosure; the
+error line and **Continue** button appear beside it when needed. Deep details
+(prompts, events, responses) open in a separate window from the icon button.
+Stages and steps render in every mode, including **Project**, **Architecture**,
+**Plan**, **Review** and **Layout**. While the task runs, the card is docked above
+the composer; when the task is done, the same card stays at the end of the
+assistant turn.
 
 - **AI Pilot history** — a clock button in the left Harness sidebar opens a
   separate window with all local and server requests: device, mode, status,
@@ -301,13 +312,20 @@ of the assistant turn.
 ### Current task and completion summary
 
 The card above the composer and the card at the end of the turn are the same
-`dsh-aipilot-message-trace` block. For an active task its stage and step chips
-show the current, done, and pending items; for a completed task all stages and
-steps are done and the final summary is shown. Other tasks are available in
-**AI Pilot history** under “Tasks”; the **History** button in the left Harness
+`dsh-aipilot-message-trace` block. There is no progress bar or percentage; a
+permanent whale left of the chat reflects the task state. The visible card holds
+only the kicker, title and a **Details** row; for a completed task all chips read
+`done` and the final summary sits inside **Details**. Other tasks are available
+in **AI Pilot history** under “Tasks”; the **History** button in the left Harness
 sidebar opens the full task list and request history. Time and tokens are not
-shown, and the card is not duplicated for the same task within a browser
-session.
+shown, and the card is not
+duplicated for the same task within a browser session.
+
+Next to the changed-files block, the closing turn shows an **AI Pilot materials**
+card (`dsh-aipilot-artifacts`): Plan, Report, Result, Checks, Files, Task memory
+and Design spec. Only artifacts that exist produce a row; `task.documents.get`
+supplies sizes and previews, and the row opens the existing viewer with the full
+text. Four rows show at once, the rest behind **All materials**.
 
 The final AI Pilot answer also ends with a compact work summary. If `.md` files
 are meant for the user, the instruction requires showing them (path/link and
@@ -352,11 +370,15 @@ events store their details for later inspection.
 
 The `dsh-aipilot-message-trace` card above the composer and at the end of the
 turn:
-- active task — `Process`, chips for the current stage/step;
-- completed task — `Completed`, all chips `done`;
-- `Steps X/Y` from the mode workflow;
+- active task — kicker, title and one **Details** row;
+- completed task — `Completed`, all chips `done` inside **Details**;
+- steps, stages, plan items and reviews only inside **Details**, no duplicates;
+- `Steps X/Y` from the mode workflow; when a mode returns no rows, numbered
+  chips are built from the stored `stepTotal`, so new modes still show steps;
 - `Plan item A/B`;
-- `Stage N/11`.
+- `Stage N/11`;
+- `Gate: N/M · waiting | confirmed | revise` in **Agent** and **Project** modes,
+  driven by `planConfirmedAt`/`confirmedStep`.
 
 Exact per-item plan progress is not stored yet: A is 0 while active and B when
 completed. This limitation is shown in the UI and plan.
@@ -527,7 +549,15 @@ The running task renders only in the composer dock (`aipilot-current` /
 `dsh-aipilot-trace-dock`). The transcript card (`aipilot-summary`,
 `conversation.chat.turnTail`) is attached to a finished task only, so new output
 lines never create a second card over the composer. The dock has an opaque
-`bg-base` surface, `position:relative`, and `z-index:2`.
+`bg-base` surface, `position:relative`, and `z-index:2`. The materials card is
+rendered above the trace and both load their data in one `Promise.allSettled`,
+so the turn tail appears once instead of growing after the first paint.
+
+The `useTailStick` hook keeps the transcript at the floor while AI Pilot chrome
+changes height: it finds the closest `[data-conversation-scroll]`, remembers
+whether the reader was within 32 px of the floor, and restores `scrollTop` after
+a ResizeObserver fires. If the reader scrolled up, it does nothing and never
+steals manual scrolling.
 
 ### No-mode chat
 
@@ -601,20 +631,26 @@ policy and audit are unchanged.
 ## Commands
 
 ```text
-/aipilot mode architecture|plan|review|layout|agent
+/aipilot mode architecture|plan|review|layout|agent|project|off
 /aipilot add <title>
 /aipilot start [id]
 /aipilot execute
 /aipilot revise
-/aipilot status <id> queued|active|blocked|done
+/aipilot status <id> queued|blocked|done
 /aipilot remove <id>
 /aipilot auto on|off
 /aipilot force on|off
+/aipilot depth quick|standard|deep|epic|auto
+/aipilot translate <lang> [--recraft]
 /aipilot clear
 /aipilot reset
 /aipilot off
 /aipilot list
 ```
+
+Extra arguments and `active` in `status` are rejected; `active` is set only by
+`/aipilot start`. `translation` is the internal mode of `translate`, so
+`mode translation` is not accepted.
 
 ## Model tool
 
@@ -638,6 +674,31 @@ Modes, starting tasks, auto-approve, execute, and revise are user-only.
 The Docker web delivery is temporarily disabled and removed from `main`; the
 files and documentation are preserved in the `web-interface` Git branch. The
 desktop profile is unaffected.
+
+## Orchestrator, corrections and the whale
+
+- **Chat corrections.** A message sent while a task runs is not a new task:
+  `agent/inbox/inserted` records it in the task memory and appends "continue
+  without resetting confirmed steps". DSH still chooses queue or steer delivery.
+- **Continue.** The card button appears only after `error` or `stopped`;
+  `task.resume` sends a follow-up from that point. A normal `idle` between steps
+  does not show the button.
+- **One row.** The visible card has no header/logo, metadata, current steps,
+  stages or plan items — only the kicker, title and **Details**.
+- **Whale.** The progress bar and percentage are removed. A permanent whale left
+  of the chat uses 14 animations (`attention`, `thinking`, `working`,
+  `working-terminal`, `idle-chart`, `done`, `error`, `idle`, `idle-read`,
+  `idle-coffee`, `yawning`, `spouting`, `sleeping`, `carrying`). The SVGs are
+  vendored from `Win-Hao/seek-on-dsh` (MIT, `whale/LICENSE`) and embedded by
+  `npm run sync:whale`. The overlay is 128 px (96 px on mobile), floats with a
+  CSS animation, restarts the SVG on every state change, picks idle flourishes
+  randomly every 6–16 s and switches work tiers every 4–8 s. Modes: `anchor`
+  (default) keeps it at the composer's left edge via a `conversation.input.left`
+  marker; `roam` moves it across the harness, fleeing the pointer inside a
+  220 px radius and ignoring it farther away. AI Pilot settings include a “Show
+  the whale” toggle and a mode selector; the web version exposes neither the
+  whale nor the setting.
+- **History.** 50-row pages with `total`/`hasMore` and "Load more".
 
 ## Limitations
 

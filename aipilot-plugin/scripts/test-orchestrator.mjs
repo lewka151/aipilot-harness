@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { gunzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
   aipilotProjection,
   AI_PILOT_TOOL_ACTIONS,
+  aipilotSteerPrompt,
+  wrapCorrectionMessage,
+  aipilotResumePrompt,
   GATE_LABELS,
   aipilotGateDetail,
   askAipilotGate,
@@ -30,6 +34,9 @@ import {
   saveTaskArtifact,
   saveTaskReport,
   getTaskReport,
+  taskDocuments,
+  ensureWorkflowSteps,
+  decorateWebView,
   taskReportMarkdown,
   taskQuestionMarkdown,
   writeTaskPlanFile,
@@ -46,6 +53,7 @@ import {
   compareSemver,
   parseSemver,
   packageVersion,
+  paginateHistory,
   DEFAULT_NOTES,
   notesPromptText,
 } from '../index.js'
@@ -866,6 +874,62 @@ Turn the request and findings into an executable plan.
     assert.equal(aipilotProjection.wire.view(state).tasks[0].startedAt, new Date(1765000002000).toISOString())
   })
 
+  await test('pilot commands validate aliases and arguments', () => {
+    assert.equal(parseCommand('').action.kind, 'list')
+    assert.equal(parseCommand('state').action.kind, 'list')
+    assert.equal(parseCommand('stop').action.kind, 'off')
+    assert.equal(parseCommand('approve on').action.kind, 'auto')
+    assert.equal(parseCommand('approve on').action.enabled, true)
+    assert.equal(parseCommand('auto-all off').action.kind, 'force')
+    assert.equal(parseCommand('mode project').action.mode, 'project')
+    assert.equal(parseCommand('mode off').action.mode, null)
+    assert.equal(parseCommand('depth epic').action.level, 'epic')
+    assert.equal(parseCommand('depth auto').action.level, null)
+    assert.equal(parseCommand('translate French').action.label, 'French')
+    assert.equal(parseCommand('add New task').action.title, 'New task')
+    assert.equal(parseCommand('start t1').action.id, 't1')
+    assert.equal(parseCommand('start').action.id, null)
+    assert.equal(parseCommand('status t1 done').action.status, 'done')
+    assert.equal(parseCommand('remove t1').action.id, 't1')
+    assert.equal(parseCommand('execute').action.kind, 'execute')
+    assert.equal(parseCommand('revise').action.kind, 'revise')
+    assert.equal(parseCommand('clear').action.kind, 'clear')
+    assert.equal(parseCommand('reset').action.kind, 'reset')
+
+    const invalid = [
+      'mode',
+      'mode layout extra',
+      'mode translation',
+      'auto',
+      'auto on extra',
+      'status t1 active',
+      'status t1 done extra',
+      'status t1 unknown',
+      'start t1 extra',
+      'start bad/id',
+      'remove t1 extra',
+      'remove bad/id',
+      'execute extra',
+      'clear extra',
+      'depth quick extra',
+      'translate',
+      'translate Russian',
+      'add',
+      'unknown',
+    ]
+    for (const line of invalid) assert.equal(parseCommand(line).ok, false, line)
+    assert.match(parseCommand('status t1 active').error, /active is reserved/)
+    assert.match(parseCommand('mode layout extra').error, /exactly one/)
+
+    const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert.match(source, /hint: `\[mode <\$\{COMMAND_MODES\.join\('\|'\)\}/)
+    assert.match(source, /status <id> queued\|blocked\|done/)
+    assert.match(source, /depth <\$\{DEPTH_LEVELS\.join\('\|'\)\}/)
+    assert.match(source, /translate <lang> \[--recraft\]/)
+    assert.match(source, /\/aipilot add <title>/)
+    assert.doesNotMatch(source, /\/AI Pilot add/)
+  })
+
   await test('turn state: working, idle, error, stopped, recovery', () => {
     let state = aipilotProjection.init()
     state = reduce(state, { kind: 'mode', mode: 'agent' })
@@ -903,6 +967,217 @@ Turn the request and findings into an executable plan.
     assert.equal(phaseSteerKind({ status: 'active', stage: 'planning', runState: 'working' }), null)
     assert.equal(phaseSteerKind({ status: 'active', stage: 'review', runState: 'idle' }), 'review')
     assert.equal(phaseSteerKind({ status: 'active', stage: 'review', runState: 'error' }), null)
+  })
+
+  await test('chat corrections keep the active task and its approved steps', () => {
+    const task = { id: 't7', title: 'Correction task', stage: 'executing' }
+    const ru = aipilotSteerPrompt(task, 'ru')
+    assert.match(ru, /корректировка активной задачи t7/)
+    assert.match(ru, /не новая задача/)
+    assert.match(ru, /подтверждённый план/)
+    const en = aipilotSteerPrompt(task, 'en')
+    assert.match(en, /correction to active task t7/)
+    assert.match(en, /not a new task/)
+    const message = {
+      id: 'm-1',
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: 'change the target' }, { type: 'image', attachment: 'x.png' }],
+    }
+    const wrapped = wrapCorrectionMessage(message, task, 'ru')
+    assert.equal(wrapped.id, 'm-1')
+    assert.equal(wrapped.source.kind, 'user')
+    assert.equal(wrapped.content.length, 3)
+    assert.equal(wrapped.content[1].attachment, 'x.png')
+    assert.match(wrapped.content[2].text, /корректировка активной задачи t7/)
+    assert.equal(message.content.length, 2, 'the original message is not mutated')
+    const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert.match(index, /agent\/inbox\/inserted/)
+    assert.match(index, /appendTaskCorrection/)
+    assert.match(index, /wrapCorrectionMessage/)
+    assert.match(index, /### Corrections/)
+  })
+
+  await test('continue button resumes only error or stopped tasks', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const start = client.indexOf('// #region aipilot-resume')
+    const end = client.indexOf('// #endregion aipilot-resume')
+    assert.ok(start > 0 && end > start, 'resume helper region is missing')
+    const helpers = new Function(client.slice(start, end) + '; return { canResumeTask }')()
+    assert.equal(helpers.canResumeTask({ status: 'active', runState: 'working' }), false)
+    assert.equal(helpers.canResumeTask({ status: 'active', runState: 'error' }), true)
+    assert.equal(helpers.canResumeTask({ status: 'active', runState: 'stopped' }), true)
+    assert.equal(helpers.canResumeTask({ status: 'done', runState: 'error' }), false)
+    assert.equal(helpers.canResumeTask({
+      status: 'active', runState: 'idle', planConfirmedAt: '2026-01-01', stepIndex: 2, confirmedStep: 2, lastTurn: 1,
+    }), false)
+    assert.equal(helpers.canResumeTask(null), false)
+    assert.match(client, /task\.resume/)
+    assert.match(client, /dsh-aipilot-resume-btn/)
+    const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert.match(index, /action === 'task\.resume'/)
+    assert.match(index, /aipilotResumePrompt/)
+    assert.match(index, /agent\.status === 'running'/)
+    const prompt = aipilotResumePrompt({ id: 't1' }, 'ru', 'boom')
+    assert.match(prompt, /продолжение задачи t1/)
+    assert.match(prompt, /boom/)
+  })
+
+  await test('AIP icon is square, two-tone and used across the UI', () => {
+    const svg = readFileSync(new URL('../icon.svg', import.meta.url), 'utf8')
+    assert.match(svg, /viewBox="0 0 64 64"/)
+    assert.match(svg, /width="64"/)
+    assert.match(svg, /height="64"/)
+    assert.match(svg, /#6cc4ff/)
+    assert.match(svg, /#f4b942/)
+    assert.doesNotMatch(svg, /<text[\s>]/)
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(client, /function AipilotLogo\(/)
+    assert.ok((client.match(/h\(AipilotLogo/g) ?? []).length >= 2)
+    assert.doesNotMatch(client, /AipilotGlyph/)
+  })
+
+  await test('thinking previews and deep details stay collapsed', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(client, /\[data-variant="think"\] \[data-shimmer-decoration\] \+ span\{display:none!important\}/)
+    assert.match(client, /setTraceOpen\(stored === '1'\)/)
+    assert.doesNotMatch(client, /setTraceOpen\(stored === '1' \|\|/)
+    assert.match(client, /"current\.details": "Подробно"/)
+    assert.match(client, /title: t\('current\.details'\)/)
+  })
+
+  await test('task card keeps only one details row', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const start = client.indexOf('// #region aipilot-plan')
+    const end = client.indexOf('// #endregion aipilot-plan')
+    assert.ok(start > 0 && end > start, 'plan helper region is missing')
+    const helpers = new Function(client.slice(start, end) + '; return { planChecklist, planItemLabel }')()
+    const items = helpers.planChecklist('1. A\n   - A1\n2. B\n- C', 1, 2)
+    assert.equal(items.length, 3)
+    assert.deepEqual(items.map(item => item.state), ['done', 'current', 'pending'])
+    assert.equal(items[0].text, 'A')
+    assert.equal(items[0].children.length, 1)
+    assert.equal(items[0].children[0].text, 'A1')
+    assert.equal(helpers.planChecklist('### First\n### Second', 0, 1).length, 2)
+    assert.equal(helpers.planItemLabel('### 1. `x`'), 'x')
+    assert.doesNotMatch(client, /AipilotOrchestratorBlock|dsh-aipilot-orch-row|dsh-aipilot-message-trace-meta|trace-toggle-count/)
+    assert.match(client, /dsh-aipilot-trace-toggle/)
+    const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert.match(index, /blueprint: task\.blueprint \?\? null/)
+  })
+
+  await test('whale states are vendored, embedded and mapped to the task', () => {
+    const whaleDir = new URL('../whale/', import.meta.url)
+    const STATES = ['attention', 'thinking', 'working', 'working-terminal', 'idle-chart', 'done', 'error', 'idle', 'idle-read', 'idle-coffee', 'yawning', 'spouting', 'sleeping', 'carrying']
+    for (const state of STATES) {
+      const file = new URL(`${state}.svg`, whaleDir)
+      assert.ok(existsSync(file), `missing whale/${state}.svg`)
+      assert.ok(readFileSync(file).length > 1000, `small whale/${state}.svg`)
+    }
+    const license = readFileSync(new URL('LICENSE', whaleDir), 'utf8')
+    assert.match(license, /MIT/)
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const embedded = client.match(/const WHALE_ASSETS = (\{[\s\S]*?\n\})\n    \/\/ #endregion aipilot-whale-assets/)
+    assert.ok(embedded, 'WHALE_ASSETS is not embedded')
+    const assets = JSON.parse(embedded[1])
+    assert.deepEqual(Object.keys(assets).sort(), [...STATES].sort())
+    assert.match(gunzipSync(Buffer.from(assets.working, 'base64')).toString('utf8'), /<svg/)
+    const start = client.indexOf('// #region aipilot-whale (')
+    const end = client.indexOf('// #endregion aipilot-whale', start)
+    assert.ok(start > 0 && end > start, 'whale helper region is missing')
+    const helpers = new Function(client.slice(start, end) + '; return { whaleStateFor }')()
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'working', stage: 'executing' }), 'working')
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'working', stage: 'planning' }), 'thinking')
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'working', stage: 'review' }), 'idle-chart')
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'working', gateState: 'waiting' }), 'attention')
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'working', stage: 'awaiting-approval' }), 'attention')
+    assert.equal(helpers.whaleStateFor({ status: 'done', runState: 'idle' }), 'done')
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'error' }), 'error')
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'stopped' }), 'error')
+    assert.equal(helpers.whaleStateFor({ status: 'active', runState: 'idle' }), 'idle')
+    assert.equal(helpers.whaleStateFor(null), 'idle')
+    assert.match(client, /function AipilotWhaleOverlay\(/)
+    assert.match(client, /window\.__AIPILOT_WEB__/)
+    assert.match(client, /id: 'aipilot-whale-overlay'/)
+    assert.match(client, /dsh-aipilot-whale-overlay/)
+    assert.match(client, /function AipilotWhale\(/)
+    assert.match(client, /\.dsh-aipilot-whale-overlay \.dsh-aipilot-whale\{width:128px/)
+    assert.match(client, /@keyframes aipilot-whale-float/)
+    assert.match(client, /width:96px/)
+    assert.match(client, /Math\.random\(\)/)
+    assert.match(client, /key: state/)
+    assert.doesNotMatch(client, /progressbar|taskProgress/)
+  })
+
+  await test('whale settings default on, persist and skip the web build', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert.match(index, /export const DEFAULT_WHALE = \{ enabled: true, mode: 'anchor' \}/)
+    assert.match(index, /mode: stored\.mode === 'roam' \? 'roam' : 'anchor'/)
+    assert.match(index, /typeof input\?\.enabled === 'boolean' \? input\.enabled : current\.enabled/)
+    assert.match(index, /input\?\.mode === 'roam' \|\| input\?\.mode === 'anchor' \? input\.mode : current\.mode/)
+    assert.match(index, /function getWhaleSettings\(db\)/)
+    assert.match(index, /function setWhaleSettings\(db, input\)/)
+    assert.match(index, /whale: getWhaleSettings\(db\)/)
+    assert.match(index, /action === 'whale\.get'/)
+    assert.match(index, /action === 'whale\.save'/)
+    assert.match(client, /settings\.whale/)
+    assert.match(client, /requestApi\('whale\.save'/)
+    assert.match(client, /requestApi\('whale\.get'/)
+    assert.match(client, /if \(isWeb \|\| !config\.enabled\) return null/)
+    assert.match(client, /window\.__AIPILOT_WEB__ === true/)
+    assert.match(client, /dsh-aipilot-whale-settings/)
+    assert.match(client, /settings\.whale\.anchor/)
+    assert.match(client, /settings\.whale\.roam/)
+  })
+
+  await test('sidebar, whale anchor/roam and summary layout are wired', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(client, /\.dsh-aipilot-sidebar-btn\.dsh-aipilot-web-entry\{width:30px;min-width:30px;height:30px/)
+    assert.match(client, /id: 'aipilot-whale-anchor'/)
+    assert.match(client, /data-aipilot-composer-anchor/)
+    assert.match(client, /data-mode/)
+    assert.match(client, /distance < 220/)
+    assert.match(client, /pointermove/)
+    assert.match(client, /requestAnimationFrame\(step\)/)
+    assert.match(client, /dsh-aipilot-message-trace-summary\{display:-webkit-box;width:100%/)
+    const start = client.indexOf('function AipilotTaskTrace(')
+    const end = client.indexOf('function AipilotTurnTail(', start)
+    assert.ok(start > 0 && end > start, 'task trace component is missing')
+    const trace = client.slice(start, end)
+    assert.ok(trace.indexOf('dsh-aipilot-message-trace-summary') < trace.indexOf("className: 'dsh-aipilot-trace-toggle'"))
+    const detailsStart = trace.indexOf('const details = h(')
+    const detailsEnd = trace.indexOf("return h('div',", detailsStart)
+    assert.ok(detailsStart > 0 && detailsEnd > detailsStart)
+    assert.equal(trace.slice(detailsStart, detailsEnd).includes('dsh-aipilot-message-trace-summary'), false)
+  })
+
+  await test('markdown reader uses roomy NoteDiscovery typography', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(client, /\.dsh-aipilot-markdown\{max-width:860px;margin:0 auto;padding:8px 4px 28px/)
+    assert.match(client, /\.dsh-aipilot-markdown\{[^}]*font-size:15px;line-height:1\.75/)
+    assert.match(client, /\.dsh-aipilot-md-pre\{[^}]*padding:12px 14px;overflow:auto;white-space:pre/)
+    assert.match(client, /\.dsh-aipilot-md-table-wrap\{overflow:auto/)
+    assert.match(client, /\.dsh-aipilot-docs-preview\{[^}]*padding:0 18px 18px/)
+    assert.match(client, /\.dsh-aipilot-doc-scroll\{[^}]*padding:12px 18px/)
+    assert.doesNotMatch(client, /dsh-aipilot-md-editor|contenteditable="true"/)
+  })
+
+  await test('history paginates merged rows and the client loads more', () => {
+    const page = paginateHistory(['a', 'b', 'c', 'd', 'e'], 2, 1)
+    assert.deepEqual(page, { items: ['b', 'c'], total: 5, hasMore: true })
+    const last = paginateHistory(['a', 'b', 'c'], 2, 2)
+    assert.deepEqual(last, { items: ['c'], total: 3, hasMore: false })
+    assert.deepEqual(paginateHistory([], 50, 0), { items: [], total: 0, hasMore: false })
+    assert.deepEqual(paginateHistory(['a', 'b', 'c'], 10, 10), { items: [], total: 3, hasMore: false })
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(client, /history\.list', \{ limit: PAGE_SIZE, offset \}/)
+    assert.match(client, /state\.hasMore/)
+    assert.match(client, /t\('history\.more'\)/)
+    assert.match(client, /t\('history\.count'\)/)
+    const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    assert.match(index, /export function paginateHistory/)
+    assert.match(index, /hasMore: page\.hasMore/)
   })
 
   await test('automatic phases steer instead of creating follow-up turns', () => {
@@ -989,19 +1264,21 @@ Turn the request and findings into an executable plan.
     assert.match(client, /\.dsh-aipilot-docs-dialog \.dsh-aipilot-dialog-body\{[^}]*padding:10px 14px 16px/)
     assert.match(client, /\.dsh-aipilot-history-dialog-head\{[^}]*flex:none/)
     assert.match(client, /\.dsh-aipilot-dialog-body\{[^}]*overflow:auto/)
-    assert.match(client, /\.dsh-aipilot-markdown\{[^}]*font-size:14px/)
+    assert.match(client, /\.dsh-aipilot-markdown\{[^}]*font-size:15px/)
     assert.doesNotMatch(client, /\.dsh-aipilot-markdown\{[^}]*font-size:12px/)
-    assert.equal((client.match(/\.dsh-aipilot-markdown\{[^}]*font-size:14px/g) ?? []).length, 1)
-    assert.equal((client.match(/\.dsh-aipilot-markdown h1\{font-size:24px/g) ?? []).length, 1)
+    assert.equal((client.match(/\.dsh-aipilot-markdown\{[^}]*font-size:15px/g) ?? []).length, 1)
+    assert.equal((client.match(/\.dsh-aipilot-markdown h1\{font-size:2em/g) ?? []).length, 1)
     assert.match(client, /\.dsh-aipilot-history-dialog .dsh-aipilot-preview-line\{font-size:12px\}/)
   })
 
   await test('client settings expose tall prompt editors and prompt texts', () => {
     const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-    assert.match(client, /rows: 16/)
+    assert.match(client, /rows: 24/)
     assert.match(client, /dsh-aipilot-instruction-editor/)
-    assert.match(client, /dsh-aipilot-instruction-editor\{min-height:360px/)
-    assert.match(client, /dsh-aipilot-texts-editor/)
+    assert.match(client, /dsh-aipilot-instruction-editor\{min-height:clamp\(320px,50vh,760px\)/)
+    assert.match(client, /dsh-aipilot-texts-editor\{min-height:clamp\(240px,36vh,620px\)/)
+    assert.match(client, /dsh-aipilot-web-section/)
+    assert.match(client, /dsh-aipilot-web-entry-actions/)
     assert.match(client, /'texts\.save'/)
     assert.match(client, /'settings\.texts'/)
     assert.match(client, /config\.texts/)
@@ -1046,6 +1323,8 @@ Turn the request and findings into an executable plan.
     assert.equal(helpers.traceStepIndex({ status: 'active', stepIndex: 4 }, 6), 4)
     assert.equal(helpers.traceStepIndex({ status: 'active', stepIndex: 9 }, 6), 6)
     assert.equal(helpers.traceStepIndex({ status: 'done', stepIndex: 2 }, 6), 6)
+    assert.doesNotMatch(client, /taskProgress|progressbar|dsh-aipilot-progress/)
+    assert.doesNotMatch(client, /AipilotOrchestratorBlock/)
     const panelLine = client.match(/^.*\.dsh-aipilot-panel\{.*$/m)[0]
     assert.match(panelLine, /overflow:visible/)
     assert.doesNotMatch(panelLine, /overflow:auto|max-height/)
@@ -1139,6 +1418,9 @@ Turn the request and findings into an executable plan.
     const chips = []
     const gateStates = []
     const turnButtons = []
+    const progressBars = []
+    const traceToggles = []
+    const traceDetails = []
     const walk = (node) => {
       if (node === null || typeof node !== 'object') return
       if (typeof node.type === 'string') {
@@ -1147,6 +1429,9 @@ Turn the request and findings into an executable plan.
         if (className === 'dsh-aipilot-stage-chip') chips.push(node.props['data-state'])
         if (className === 'dsh-aipilot-message-trace-gate') gateStates.push(node.props['data-state'])
         if (className === 'dsh-aipilot-turn-btn') turnButtons.push(node)
+        if (className === 'dsh-aipilot-progress') progressBars.push(node)
+        if (className === 'dsh-aipilot-trace-toggle') traceToggles.push(node)
+        if (className === 'dsh-aipilot-trace-details') traceDetails.push(node)
       }
       for (const child of node.children ?? []) walk(child)
     }
@@ -1165,7 +1450,86 @@ Turn the request and findings into an executable plan.
     assert.equal(chips.length, 11)
     assert.deepEqual(chips, ['done', 'done', 'done', 'done', 'done', 'done', 'done', 'current', 'pending', 'pending', 'pending'])
     assert.deepEqual(gateStates, ['waiting'])
+    assert.equal(progressBars.length, 0, 'the progress bar is removed')
+    assert.equal(classes.some(className => className.includes('dsh-aipilot-orchestrator')), false)
+    assert.equal(classes.some(className => className.includes('dsh-aipilot-message-trace-meta')), false)
+    assert.equal(traceToggles.length, 1)
+    assert.equal(traceToggles[0].props['aria-expanded'], false)
+    assert.equal(traceDetails.length, 1)
+    assert.equal(traceDetails[0].props.hidden, true, 'the process details start collapsed')
     assert.equal(classes.some(className => className.includes('conductor')), false)
+  })
+
+  await test('materials rows and tail stick helpers are pure', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const artifactsStart = client.indexOf('// #region aipilot-artifacts')
+    const artifactsEnd = client.indexOf('// #endregion aipilot-artifacts')
+    assert.ok(artifactsStart > 0 && artifactsEnd > artifactsStart, 'artifact helper region is missing')
+    const artifacts = new Function(client.slice(artifactsStart, artifactsEnd) + '; return { artifactRows }')()
+    const t = (key, vars) => vars === undefined ? key : key + ':' + JSON.stringify(vars)
+    const rows = artifacts.artifactRows({
+      plan: { chars: 10, preview: 'plan' },
+      report: { chars: 5, files: 2, preview: 'report' },
+      result: { present: true, summaryChars: 7, files: 4, checks: 3, preview: 'result' },
+      memory: { chars: 2, preview: 'memory' },
+      design: { chars: 0 },
+    }, t)
+    assert.deepEqual(rows.map(row => row.kind), ['plan', 'report', 'result', 'checks', 'files', 'memory'])
+    assert.match(rows[1].meta, /filesCount/)
+    assert.equal(artifacts.artifactRows(null, t).length, 0)
+    assert.equal(artifacts.artifactRows({ plan: { chars: 0 } }, t).length, 0)
+
+    const scrollStart = client.indexOf('// #region aipilot-scroll')
+    const scrollEnd = client.indexOf('// #endregion aipilot-scroll')
+    assert.ok(scrollStart > 0 && scrollEnd > scrollStart, 'scroll helper region is missing')
+    const scroll = new Function(client.slice(scrollStart, scrollEnd) + '; return { distanceToBottom, nearBottom }')()
+    assert.equal(scroll.distanceToBottom({ top: 400, height: 200, scroll: 1000 }), 400)
+    assert.equal(scroll.distanceToBottom({ top: 800, height: 200, scroll: 1000 }), 0)
+    assert.equal(scroll.distanceToBottom(null), Number.POSITIVE_INFINITY)
+    assert.equal(scroll.nearBottom({ top: 775, height: 200, scroll: 1000 }), true)
+    assert.equal(scroll.nearBottom({ top: 700, height: 200, scroll: 1000 }), false)
+  })
+
+  await test('settings keep one web button and 2FA lives in the web window', () => {
+    const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const settingsStart = client.indexOf('function AipilotSettings(props)')
+    const settingsEnd = client.indexOf('function AipilotOverlayDialog')
+    assert.ok(settingsStart > 0 && settingsEnd > settingsStart, 'settings component is missing')
+    const settings = client.slice(settingsStart, settingsEnd)
+    assert.match(settings, /settings\.web\.open/)
+    assert.match(settings, /aipilot:web-open/)
+    assert.doesNotMatch(settings, /web\.twoFactor|web\.2fa|2fa-setup|2fa-enable|2fa-disable/)
+    assert.doesNotMatch(settings, /web\.refresh/)
+    const overlayStart = client.indexOf('function AipilotWebOverlay')
+    const overlayEnd = client.indexOf('function AipilotDocsOverlay')
+    assert.ok(overlayStart > 0 && overlayEnd > overlayStart, 'web overlay is missing')
+    const overlay = client.slice(overlayStart, overlayEnd)
+    for (const token of ['web.twoFactor.setup', 'web.twoFactor.enable', 'web.twoFactor.disable', 'web.2fa.qr', 'web.2fa.pending', 'web.2fa.note']) {
+      assert.ok(overlay.includes(token), token + ' is missing from the web window')
+    }
+    assert.match(client, /requestApi\('task\.documents\.get'/)
+    assert.match(client, /function AipilotArtifacts/)
+    assert.match(client, /function useTailStick/)
+    assert.match(client, /ref: stickRef/)
+  })
+
+  await test('pending 2FA setup is restored into the web view', () => {
+    const db = new DatabaseSync(join(tmpRoot, 'two-factor-view.db'))
+    db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)')
+    const stamp = new Date().toISOString()
+    const save = (value) => db.prepare(
+      'INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+    ).run('web', JSON.stringify(value), stamp)
+    save({ enabled: false, username: 'admin', twoFactorPendingSecret: 'JBSWY3DPEHPK3PXP' })
+    const decorated = decorateWebView(db, { running: false, twoFactorPending: true })
+    assert.equal(decorated.twoFactorSetup.secret, 'JBSWY3DPEHPK3PXP')
+    assert.match(decorated.twoFactorSetup.otpauth, /^otpauth:\/\/totp\//)
+    assert.match(decorated.twoFactorSetup.qrSvg, /^<svg/)
+    assert.equal(decorated.running, false)
+    save({ enabled: false, username: 'admin' })
+    const plain = decorateWebView(db, { running: false })
+    assert.equal(plain.twoFactorSetup, undefined)
+    db.close()
   })
 
   await test('prompt composition is single-session and includes steps', () => {
@@ -1187,9 +1551,12 @@ Turn the request and findings into an executable plan.
     assert.match(prompt, /Interactive execution gate/)
     assert.match(prompt, /answer field/)
     assert.match(prompt, /print its full plan in the chat/)
+    assert.match(prompt, /three levels: stage → step → checks\/files/)
+    assert.match(prompt, /### Corrections/)
     assert.doesNotMatch(prompt, /planner subagent|multi-agent protocol/i)
     const base = readFileSync(new URL('../prompts/base.md', import.meta.url), 'utf8')
     assert.match(base, /Работа в одной сессии/)
+    assert.match(base, /три уровня/)
     assert.doesNotMatch(base, /planner subagent|multi-agent protocol/i)
     const executing = readFileSync(new URL('../prompts/stages/executing.md', import.meta.url), 'utf8')
     assert.match(executing, /progress/)
@@ -1305,6 +1672,85 @@ Turn the request and findings into an executable plan.
     assert.equal(report.fullReport, '# full')
     assert.equal(report.compressedReport, 'short')
     assert.deepEqual(report.files, ['a.js'])
+    db.close()
+  })
+
+  await test('workflow v3 seeds every user-facing mode idempotently', () => {
+    const db = new DatabaseSync(join(tmpRoot, 'workflow-modes.db'))
+    db.exec(`
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE workflow_steps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'any', title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '', prompt_id INTEGER, enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+    `)
+    const stamp = new Date().toISOString()
+    const insert = db.prepare(
+      'INSERT INTO workflow_steps (mode, position, kind, stage, title, body, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)',
+    )
+    const kinds = ['recall', 'clarify', 'research', 'plan', 'review', 'execute', 'verify', 'summarize', 'chunk', 'handoff']
+    kinds.forEach((kind, position) => { insert.run('agent', position, kind, 'any', kind, '', stamp, stamp) })
+    db.prepare("UPDATE workflow_steps SET title = 'МОЙ ШАГ' WHERE mode = 'agent' AND kind = 'recall'").run()
+    const added = ensureWorkflowSteps(db, { steps: {} })
+    const counts = Object.fromEntries(db.prepare('SELECT mode, COUNT(*) AS c FROM workflow_steps GROUP BY mode').all()
+      .map(row => [row.mode, Number(row.c)]))
+    for (const mode of ['agent', 'architecture', 'plan', 'review', 'layout', 'project']) {
+      assert.equal(counts[mode], 10, mode + ' must have the full workflow')
+    }
+    assert.equal(counts.translation, undefined, 'the internal translation mode keeps no workflow')
+    assert.equal(db.prepare("SELECT title FROM workflow_steps WHERE mode = 'agent' AND kind = 'recall'").get().title, 'МОЙ ШАГ')
+    assert.equal(added, 50)
+    assert.equal(ensureWorkflowSteps(db, { steps: {} }), 0, 'second run is a no-op')
+    db.close()
+  })
+
+  await test('task documents list every readable artifact', () => {
+    const db = new DatabaseSync(join(tmpRoot, 'task-documents.db'))
+    db.exec(`
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE memories (
+        session_id TEXT NOT NULL, task_id TEXT NOT NULL, plan TEXT NOT NULL DEFAULT '',
+        memory TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL,
+        PRIMARY KEY (session_id, task_id)
+      );
+      CREATE TABLE results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, task_id TEXT NOT NULL,
+        summary TEXT NOT NULL, files TEXT NOT NULL, checks TEXT NOT NULL, criteria TEXT NOT NULL,
+        notes TEXT NOT NULL, status TEXT NOT NULL, errors TEXT NOT NULL, created_at TEXT NOT NULL,
+        attempt_key TEXT, prompt_id INTEGER, prompt_revision_id INTEGER
+      );
+      CREATE TABLE task_reports (
+        session_id TEXT NOT NULL, task_id TEXT NOT NULL, full_report TEXT NOT NULL DEFAULT '',
+        compressed_report TEXT NOT NULL DEFAULT '', files TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL, PRIMARY KEY (session_id, task_id)
+      );
+    `)
+    const stamp = new Date().toISOString()
+    db.prepare('INSERT INTO memories (session_id, task_id, plan, memory, design, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      's1', 't1', '1. plan text', 'note text',
+      JSON.stringify({ source: 'image', spec: 'spec text', viewport: '1440x900', savedAt: stamp }), stamp,
+    )
+    db.prepare('INSERT INTO task_reports (session_id, task_id, full_report, compressed_report, files, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      's1', 't1', '# Full report', 'short report', JSON.stringify(['a.js', 'b.js']), stamp,
+    )
+    db.prepare('INSERT INTO results (session_id, task_id, summary, files, checks, criteria, notes, status, errors, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      's1', 't1', 'Summary', JSON.stringify(['a.js']), JSON.stringify(['npm test']), '[]', 'notes', 'passed', '[]', stamp,
+    )
+    const docs = taskDocuments(db, 's1', 't1')
+    assert.equal(docs.plan.chars, '1. plan text'.length)
+    assert.match(docs.plan.preview, /plan text/)
+    assert.equal(docs.report.chars, '# Full report'.length)
+    assert.equal(docs.report.files, 2)
+    assert.equal(docs.result.present, true)
+    assert.equal(docs.result.files, 1)
+    assert.equal(docs.result.checks, 1)
+    assert.equal(docs.result.notesChars, 'notes'.length)
+    assert.equal(docs.memory.chars, 'note text'.length)
+    assert.equal(docs.design.chars > 0, true)
+    assert.equal(docs.design.source, 'image')
+    assert.equal(taskDocuments(db, 's1', 't2').plan.chars, 0)
     db.close()
   })
 
@@ -1601,7 +2047,7 @@ Turn the request and findings into an executable plan.
     assert.match(index, /probeWebServer/)
     assert.match(index, /webAccessUrls/)
     assert.match(index, /await webConfigView\(db\)/)
-    assert.match(client, /webUrls\.map/)
+    assert.match(client, /urls\.map\(url => h\('a'/)
     assert.match(index, /action === 'web\.get'/)
     assert.match(index, /x-aipilot-web/)
     assert.match(index, /not available in the web version/)
@@ -1683,9 +2129,9 @@ Turn the request and findings into an executable plan.
   })
 
   await test('locale source, custom language and translation UI are wired', () => {
-    const ru = JSON.parse(readFileSync(new URL('../locale/ui.ru.json', import.meta.url), 'utf8'))
-    const en = JSON.parse(readFileSync(new URL('../locale/ui.en.json', import.meta.url), 'utf8'))
-    assert.equal(Object.keys(ru).length, 387)
+    const ru = JSON.parse(readFileSync(new URL('../ui-locale/ru.json', import.meta.url), 'utf8'))
+    const en = JSON.parse(readFileSync(new URL('../ui-locale/en.json', import.meta.url), 'utf8'))
+    assert.equal(Object.keys(ru).length, 432)
     assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort())
     const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     assert.match(client, /maxLength: 150/)
@@ -1694,7 +2140,7 @@ Turn the request and findings into an executable plan.
     const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
     assert.match(index, /mode === 'custom'/)
     assert.match(index, /translation'\]/)
-    assert.match(index, /locale\/ui\.ru\.json/)
+    assert.match(index, /ui-locale\/ru\.json/)
     const instruction = readFileSync(new URL('../prompts/modes/translation.md', import.meta.url), 'utf8')
     assert.match(instruction, /Единственный источник/)
     assert.match(instruction, /\.bak/)

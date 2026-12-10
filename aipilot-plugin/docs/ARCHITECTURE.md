@@ -64,6 +64,12 @@ aipilot progress stepIndex/stepTotal planDone/planTotal phase
 `stepTotal` — фактическое число шагов режима; если оно не сохранено, UI
 показывает `—`, а не выдуманное `10/10`.
 
+Миграция workflow v3 (`ensureWorkflowSteps`) идемпотентно добивает недостающие
+default-шаги для каждого пользовательского режима из `MODES`: это закрывает
+`project`, появившийся после первой миграции, и будущие режимы. Существующие
+строки, их порядок, `enabled` и пользовательские тела не перетираются;
+внутренний `translation` workflow не получает.
+
 ## 5. Промпты
 
 Промпт собирается из:
@@ -152,6 +158,19 @@ keeping its own session cookie on port 3331. It proxies HTTP and the
 DSH authority so Connection trust checks pass; client aborts, upstream resets
 and socket errors are consumed instead of becoming host exceptions.
 
+Two-factor authentication keeps two secrets. `twoFactorSecret` is the active
+TOTP credential used by the login page; `twoFactorPendingSecret` is a freshly
+generated setup that is not trusted yet. `beginTwoFactorSetup` only writes the
+pending value, so reconfiguring an already protected server never drops the
+active credential. `confirmTwoFactorSetup` verifies a 6-digit code (±1 TOTP
+window) and atomically promotes the pending secret; `disableTwoFactor` clears
+both. Old configs that stored a secret next to `twoFactorEnabled: false`
+migrate to the pending field on read. `publicWebConfig` exposes only the
+`twoFactorPending` flag; the authenticated DSH settings view adds
+`twoFactorSetup` (secret, `otpauth://` URI, SVG QR), while the web client keeps
+getting 403 for all `web.*` actions. The settings window itself keeps only the
+**Open web server** button; the rest of the UI lives in the detailed window.
+
 `access=local` binds `127.0.0.1`; `lan` and `internet` bind `0.0.0.0`.
 `publicUrl` and `trustProxy` support HTTPS behind a reverse proxy; the tunnel,
 DNS and router are external. The HTML response gets one same-origin stylesheet:
@@ -199,16 +218,29 @@ router/NAT must allow inbound TCP 3331.
 `dsh-aipilot-message-trace` показывается в доке над вводом только для активной
 задачи, а в `turnTail` — только для завершённой. Она содержит:
 
-- режим, заголовок задачи, фазу, план, шаги;
-- строку `Подтверждение: N/M · ожидает подтверждения | подтверждён | нужна
-  переработка` для agent-плана (`planConfirmedAt`/`confirmedStep`);
-- чипы всех 11 фаз (`done`/`current`/`pending`);
-- чипы шагов workflow (`dsh-aipilot-trace-steps`); для русского UI стандартные
-  английские заголовки переводятся клиентским словарём, пользовательские
-  остаются как заданы;
-- ошибку/остановку или итоговую сводку;
+- кикер `AI Pilot · режим`, заголовок задачи и одну строку **Подробно**;
+- кнопка **Подробно** (по умолчанию свёрнута, состояние в `sessionStorage` по
+  задаче) со строкой `Подтверждение: N/M · ожидает подтверждения | подтверждён |
+  нужна переработка` для agent/project-плана
+  (`planConfirmedAt`/`confirmedStep`), чипами всех 11 фаз
+  (`done`/`current`/`pending`), чипами шагов workflow
+  (`dsh-aipilot-trace-steps`) и повтором итоговой сводки; текущие шаги, стадии,
+  пункты плана и ревью наружу не дублируются;
+- скрытые за «Подробно» глубокие детали (промпты, события, ответы);
+- для русского UI стандартные английские заголовки шагов переводятся клиентским
+  словарём, пользовательские остаются как заданы;
+- ошибку/остановку — всегда видима, вне свёрнутого блока;
 - вертикальную колонку узких icon-only кнопок **План**, **Отчёт**, **Сводка**,
   **Подробно** с подсказками `title`/`aria-label`.
+
+Если режим не отдал строки workflow, чипы шагов строятся по сохранённому
+`stepTotal`, поэтому карточка не теряет блок «Шаги» в project и новых режимах.
+Рядом с deliverable-блоком «Отредактированные файлы» в `turnTail` выводится
+карточка **Материалы AI Pilot** (`dsh-aipilot-artifacts`): метаданные плана,
+отчёта, итога, проверок, файлов, памяти и дизайна из `task.documents.get`;
+строка открывает существующее окно чтения. Хук `useTailStick` удерживает
+транскрипт у дна при росте карточки (порог 32 px) и не перехватывает прокрутку
+вверх.
 
 Окно **«Подробно»** (`AipilotTaskDetailOverlay`) получает данные одним запросом
 `task.detail.get`:
@@ -252,6 +284,26 @@ turnTail привязывает карточку к сообщению толь�
 (completed/error/aborted/max-tokens/interrupted). Ошибка показывается в карточке
 задачи. Новый turn сбрасывает ошибку. Успешный `result`
 автоматически закрывает задачу; ручное завершение создаёт manual-result.
+
+## 8.1. Оркестратор, кит и поправки
+
+- `agent/inbox/inserted` при активной задаче пишет поправку в память и
+  оборачивает сообщение инструкцией продолжения; режим доставки не меняется.
+- `task.resume` через `ctx.agents` отправляет follow-up `aipilot-phase`.
+- Карточка задачи — кикер, название и одна строка «Подробно»; чеклист
+  `planChecklist`, `blueprint`, ревью и чипы живут только внутри неё.
+- `whale/*.svg` (14 состояний, MIT) сжимаются `sync-whale.mjs` в `WHALE_ASSETS`
+  и разжимаются в браузере через `DecompressionStream`.
+- `AipilotWhaleOverlay` в `shell.overlay` — постоянный кит 128 px (96 px на
+  телефоне); `anchor` позиционируется по маркеру `conversation.input.left`,
+  `roam` движется по viewport и убегает от курсора в радиусе 220 px.
+  Покачивание CSS, случайные idle-интервалы 6–16 с и рабочие тиры 4–8 с,
+  перезапуск SVG через `key`; скрыт при `window.__AIPILOT_WEB__` и при
+  `whale.enabled === false` (`whale.get`/`whale.save`, режим по умолчанию
+  `anchor`).
+- Markdown-читалка использует общий `.dsh-aipilot-markdown` (860 px, 15 px,
+  code `overflow:auto`) и `.dsh-aipilot-docs-preview`; редактора нет.
+- История отдаёт страницы `{items,total,hasMore}` по `limit`/`offset`.
 
 ## 9. Долговечность
 

@@ -56,13 +56,15 @@ import {
   normalizeBlueprint,
 } from './depth.js'
 import {
+  beginTwoFactorSetup,
+  confirmTwoFactorSetup,
   createWebServer,
   DEFAULT_WEB_CONFIG,
+  disableTwoFactor,
   generateTotpSecret,
   normalizeWebConfig,
   otpauthUri,
   publicWebConfig,
-  verifyTotp,
   webAccessUrls,
 } from './web-server.js'
 import qrcode from './vendor/qrcode.mjs'
@@ -168,6 +170,9 @@ export const DEFAULT_NOTES = {
   root: 'ai pilot',
 }
 
+/** The harness whale is on by default and has no web-build surface. */
+export const DEFAULT_WHALE = { enabled: true, mode: 'anchor' }
+
 /** Whether a notes base is configured and usable. */
 export function notesEnabled(notes) {
   return notes?.enabled === true
@@ -245,8 +250,8 @@ const MODE_RULES = {
   ].join(' '),
   translation: [
     'This is an internal UI translation task. Never translate Russian into Russian and never recraft the Russian source.',
-    'Read locale/ui.ru.json and translate every value into the target language from the task title, preserving keys, placeholders, Markdown and HTML.',
-    'Write locale/ui.<target>.json atomically; if it exists, copy it to .bak before overwriting; validate JSON and key parity.',
+    'Read ui-locale/ru.json and translate every value into the target language from the task title, preserving keys, placeholders, Markdown and HTML.',
+    'Write ui-locale/<target>.json atomically; if it exists, copy it to .bak before overwriting; validate JSON and key parity.',
     'Run npm run sync:locales and report the changed files and JSON check.',
   ].join(' '),
 }
@@ -672,38 +677,56 @@ function seedWorkflowMode(db, mode, prompts) {
   })
 }
 
-function seedWorkflowSteps(db, prompts) {
-  const existing = db.prepare('SELECT COUNT(*) AS count FROM workflow_steps').get()
-  if (Number(existing?.count ?? 0) > 0) return
-  for (const mode of MODES) seedWorkflowMode(db, mode, prompts)
+/** Modes that own a user-facing workflow. The internal translation mode has none. */
+const WORKFLOW_MODES = MODES.filter(mode => mode !== 'translation')
+const WORKFLOW_VERSION = 3
+
+function insertMissingWorkflowSteps(db, mode, prompts) {
+  const rows = db.prepare('SELECT kind FROM workflow_steps WHERE mode = ? ORDER BY position, id').all(mode)
+  const kinds = new Set(rows.map(row => row.kind))
+  let position = Number(db.prepare(
+    'SELECT COALESCE(MAX(position), -1) + 1 AS position FROM workflow_steps WHERE mode = ?',
+  ).get(mode)?.position ?? 0)
+  let added = 0
+  for (const [kind, stage, title, body] of defaultWorkflowSteps(prompts)) {
+    if (kinds.has(kind)) continue
+    db.prepare(`
+      INSERT INTO workflow_steps (mode, position, kind, stage, title, body, prompt_id, enabled, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
+    `).run(mode, position, kind, stage, title, body, nowIso(), nowIso())
+    kinds.add(kind)
+    position += 1
+    added += 1
+  }
+  return added
 }
 
-function upgradeWorkflowSteps(db, prompts) {
-  const version = Number(getSetting(db, 'workflowVersion', 1).version ?? getSetting(db, 'workflowVersion', 1) ?? 1)
-  if (version >= 2) return
+/**
+ * Create the complete default workflow for every user-facing mode. Additive and
+ * idempotent: a mode added after the first seed (project in 1.8.0) gets its
+ * steps without touching edited or disabled rows of existing modes.
+ * @returns the number of inserted rows.
+ */
+export function ensureWorkflowSteps(db, prompts) {
+  const stored = getSetting(db, 'workflowVersion', 1)
+  const version = Number(stored?.version ?? stored ?? 1)
   const oldKinds = ['recall', 'instruction', 'verify', 'summarize', 'chunk']
-  for (const mode of MODES) {
-    const rows = db.prepare('SELECT id, kind FROM workflow_steps WHERE mode = ? ORDER BY position, id').all(mode)
-    const isOldDefault = rows.length === oldKinds.length && rows.every((row, index) => row.kind === oldKinds[index])
-    if (isOldDefault) {
-      db.prepare('DELETE FROM workflow_steps WHERE mode = ?').run(mode)
-      seedWorkflowMode(db, mode, prompts)
-      continue
+  let changed = 0
+  for (const mode of WORKFLOW_MODES) {
+    if (version < 2) {
+      const rows = db.prepare('SELECT id, kind FROM workflow_steps WHERE mode = ? ORDER BY position, id').all(mode)
+      const isOldDefault = rows.length === oldKinds.length && rows.every((row, index) => row.kind === oldKinds[index])
+      if (isOldDefault) {
+        db.prepare('DELETE FROM workflow_steps WHERE mode = ?').run(mode)
+        seedWorkflowMode(db, mode, prompts)
+        changed += rows.length
+        continue
+      }
     }
-    const kinds = new Set(rows.map(row => row.kind))
-    let position = Number(db.prepare(
-      'SELECT COALESCE(MAX(position), -1) + 1 AS position FROM workflow_steps WHERE mode = ?',
-    ).get(mode)?.position ?? 0)
-    for (const [kind, stage, title, body] of defaultWorkflowSteps(prompts)) {
-      if (kinds.has(kind)) continue
-      db.prepare(`
-        INSERT INTO workflow_steps (mode, position, kind, stage, title, body, prompt_id, enabled, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
-      `).run(mode, position, kind, stage, title, body, nowIso(), nowIso())
-      position += 1
-    }
+    changed += insertMissingWorkflowSteps(db, mode, prompts)
   }
-  setSetting(db, 'workflowVersion', { version: 2 })
+  if (version !== WORKFLOW_VERSION) setSetting(db, 'workflowVersion', { version: WORKFLOW_VERSION })
+  return changed
 }
 
 /**
@@ -899,6 +922,24 @@ function setNotesSettings(db, input) {
   return getNotesSettings(db)
 }
 
+function getWhaleSettings(db) {
+  const stored = getSetting(db, 'whale', DEFAULT_WHALE)
+  return {
+    enabled: stored.enabled !== false,
+    mode: stored.mode === 'roam' ? 'roam' : 'anchor',
+  }
+}
+
+function setWhaleSettings(db, input) {
+  const current = getWhaleSettings(db)
+  const next = {
+    enabled: typeof input?.enabled === 'boolean' ? input.enabled : current.enabled,
+    mode: input?.mode === 'roam' || input?.mode === 'anchor' ? input.mode : current.mode,
+  }
+  setSetting(db, 'whale', next)
+  return getWhaleSettings(db)
+}
+
 function getLanguageSettings(db) {
   const stored = getSetting(db, 'language', { mode: 'ru' })
   const mode = ['en', 'auto', 'custom'].includes(stored.mode) ? stored.mode : 'ru'
@@ -981,6 +1022,23 @@ async function probeWebServer(port) {
   }
 }
 
+/**
+ * Pending setup details for the authenticated DSH settings client. The public
+ * web client never reaches this: its web.* actions are rejected earlier.
+ */
+function twoFactorSetupDetails(config) {
+  const secret = String(config?.twoFactorPendingSecret ?? '')
+  if (secret === '') return null
+  const otpauth = otpauthUri(secret, config.username, 'AI Pilot')
+  return { secret, otpauth, qrSvg: qrSvg(otpauth) }
+}
+
+export function decorateWebView(db, view) {
+  if (view === null || typeof view !== 'object') return view
+  const details = twoFactorSetupDetails(getWebServerConfig(db))
+  return details === null ? view : { ...view, twoFactorSetup: details }
+}
+
 async function webConfigView(db) {
   const stored = getWebServerConfig(db)
   const view = webServerManager !== null
@@ -990,16 +1048,17 @@ async function webConfigView(db) {
         error: webServerOrigin === '' ? 'webServer service is not ready' : '',
         urls: webAccessUrls(stored),
       })
+  const decorated = decorateWebView(db, view)
   // The manager can be stale after a manual start or a DSH restart: always
   // ask the local listener, and let a healthy listener win over "stopped".
-  if (!(await probeWebServer(stored.port))) return view
+  if (!(await probeWebServer(stored.port))) return decorated
   return {
-    ...view,
+    ...decorated,
     running: true,
     urls: webAccessUrls(stored),
-    error: view.error === '' && view.running !== true
+    error: decorated.error === '' && decorated.running !== true
       ? 'обнаружен внешний listener AI Pilot; перезапустите DSH, чтобы управлять им'
-      : view.error,
+      : decorated.error,
   }
 }
 
@@ -1384,13 +1443,25 @@ function remoteHistoryRows(db, limit = 100) {
   }))
 }
 
-function historyRows(db, limit = 100) {
+/** Slice one merged history page and report whether older rows remain. */
+export function paginateHistory(items, limit = 50, offset = 0) {
+  const list = Array.isArray(items) ? items : []
+  const size = Math.max(1, Math.min(200, Number(limit) || 50))
+  const startIndex = Math.max(0, Math.trunc(Number(offset) || 0))
+  const page = list.slice(startIndex, startIndex + size)
+  return { items: page, total: list.length, hasMore: startIndex + page.length < list.length }
+}
+
+function historyRows(db, limit = 50, offset = 0) {
+  const size = Math.max(1, Math.min(200, Number(limit) || 50))
+  const startIndex = Math.max(0, Math.trunc(Number(offset) || 0))
+  const fetchLimit = Math.min(500, size + startIndex)
   const merged = new Map()
-  for (const row of remoteHistoryRows(db, limit)) merged.set(row.requestId, row)
-  for (const row of localHistoryRows(db, limit)) merged.set(row.requestId, row)
-  return [...merged.values()]
+  for (const row of remoteHistoryRows(db, fetchLimit)) merged.set(row.requestId, row)
+  for (const row of localHistoryRows(db, fetchLimit)) merged.set(row.requestId, row)
+  const sorted = [...merged.values()]
     .sort((left, right) => String(right.updatedAt ?? right.createdAt).localeCompare(String(left.updatedAt ?? left.createdAt)))
-    .slice(0, Math.max(1, Math.min(500, limit)))
+  return paginateHistory(sorted, size, startIndex)
 }
 
 async function serverFetch(config, path, options = {}) {
@@ -2067,6 +2138,59 @@ export function getTaskReport(db, sessionId, taskId) {
   }
 }
 
+function documentPreview(value, max = 180) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim()
+  return text.length <= max ? text : text.slice(0, max - 1) + '…'
+}
+
+/**
+ * Metadata for every readable artifact of one task. Full texts are loaded by
+ * the viewer that opens from a row; the turn tail only needs sizes and a short
+ * preview, so this stays one cheap read for the whole materials card.
+ */
+export function taskDocuments(db, sessionId, taskId) {
+  const memory = getTaskMemory(db, sessionId, taskId)
+  const report = getTaskReport(db, sessionId, taskId)
+  const result = getTaskResult(db, sessionId, taskId)
+  const design = memory.design !== null && typeof memory.design === 'object' ? memory.design : null
+  const designChars = Number(memory.stats?.designChars) || 0
+  return {
+    updatedAt: memory.updatedAt,
+    plan: {
+      chars: String(memory.plan ?? '').length,
+      preview: documentPreview(memory.plan),
+    },
+    report: report === null
+      ? { chars: 0, files: 0, preview: '' }
+      : {
+          chars: String(report.fullReport ?? '').length,
+          files: Array.isArray(report.files) ? report.files.length : 0,
+          preview: documentPreview(report.compressedReport || report.fullReport),
+        },
+    result: result === null
+      ? { present: false, summaryChars: 0, files: 0, checks: 0, notesChars: 0, preview: '' }
+      : {
+          present: true,
+          status: result.status,
+          summaryChars: String(result.summary ?? '').length,
+          files: Array.isArray(result.files) ? result.files.length : 0,
+          checks: Array.isArray(result.checks) ? result.checks.length : 0,
+          notesChars: String(result.notes ?? '').length,
+          preview: documentPreview(result.summary),
+        },
+    memory: {
+      chars: String(memory.memory ?? '').length,
+      preview: documentPreview(memory.memory),
+    },
+    design: {
+      chars: designChars,
+      source: design?.source === undefined ? '' : String(design.source),
+      viewport: design?.viewport === undefined ? '' : String(design.viewport),
+      preview: documentPreview(design?.spec),
+    },
+  }
+}
+
 const SUMMARY_KINDS = ['plans', 'reports', 'questions']
 const SUMMARY_MAX_BYTES = 1_000_000
 const SUMMARY_MAX_FILES = 400
@@ -2556,102 +2680,159 @@ function toolStringList(value, limit = 20, maxLength = 500) {
  * @param {unknown} rawInput
  * @returns {{ok: true, action: object} | {ok: false, error: string}}
  */
+const COMMAND_ALIASES = {
+  off: 'off',
+  disable: 'off',
+  stop: 'off',
+  auto: 'auto',
+  'auto-approve': 'auto',
+  approve: 'auto',
+  force: 'force',
+  'auto-all': 'force',
+  autoall: 'force',
+  everything: 'force',
+  '!': 'force',
+  mode: 'mode',
+  'set-mode': 'mode',
+  activate: 'mode',
+  translate: 'translate',
+  translation: 'translate',
+  add: 'add',
+  task: 'add',
+  new: 'add',
+  start: 'start',
+  run: 'start',
+  status: 'status',
+  update: 'status',
+  'set-status': 'status',
+  remove: 'remove',
+  delete: 'remove',
+  rm: 'remove',
+  execute: 'execute',
+  'approve-plan': 'execute',
+  go: 'execute',
+  revise: 'revise',
+  replan: 'revise',
+  rework: 'revise',
+  clear: 'clear',
+  'clear-done': 'clear',
+  reset: 'reset',
+  depth: 'depth',
+  scale: 'depth',
+  list: 'list',
+  state: 'list',
+}
+
+const COMMAND_TASK_ID = /^[A-Za-z0-9_-]+$/
+const COMMAND_MODES = MODES.filter(mode => mode !== 'translation')
+
+function commandError(error) {
+  return { ok: false, error }
+}
+
+function noCommandArgs(args, name) {
+  return args.length === 0 ? undefined : commandError(name + ' takes no arguments')
+}
+
+function commandOnOff(args, name) {
+  if (args.length !== 1) return commandError(name + ' needs "on" or "off"')
+  const arg = args[0].toLowerCase()
+  if (arg === 'on' || arg === 'enable' || arg === 'true' || arg === '1') return { value: true }
+  if (arg === 'off' || arg === 'disable' || arg === 'false' || arg === '0') return { value: false }
+  return commandError(name + ' needs "on" or "off"')
+}
+
+function commandTaskId(args, name) {
+  if (args.length !== 1) return commandError(name + ' needs exactly one task id')
+  if (!COMMAND_TASK_ID.test(args[0])) return commandError('invalid task id')
+  return { id: args[0] }
+}
+
+/**
+ * Parse the text after `/aipilot`.
+ * @param {unknown} rawInput
+ * @returns {{ok: true, action: object} | {ok: false, error: string}}
+ */
 export function parseCommand(rawInput) {
   const text = String(rawInput ?? '').trim()
   if (text === '') {
     return { ok: true, action: { kind: 'list' } }
   }
-  const [verbRaw, ...rest] = text.split(/\s+/)
-  const verb = verbRaw.toLowerCase()
-  const tail = rest.join(' ').trim()
+  const [verbRaw, ...args] = text.split(/\s+/)
+  const verb = COMMAND_ALIASES[verbRaw.toLowerCase()] ?? verbRaw.toLowerCase()
+  const tail = args.join(' ').trim()
 
-  if (verb === 'off' || verb === 'disable' || verb === 'stop') {
-    return { ok: true, action: { kind: 'off' } }
+  if (verb === 'off') {
+    return noCommandArgs(args, 'off') ?? { ok: true, action: { kind: 'off' } }
   }
-  if (verb === 'auto' || verb === 'auto-approve' || verb === 'approve') {
-    const arg = (rest[0] ?? '').toLowerCase()
-    if (arg === 'on' || arg === 'enable' || arg === 'true' || arg === '1') {
-      return { ok: true, action: { kind: 'auto', enabled: true } }
-    }
-    if (arg === 'off' || arg === 'disable' || arg === 'false' || arg === '0') {
-      return { ok: true, action: { kind: 'auto', enabled: false } }
-    }
-    return { ok: false, error: 'auto needs "on" or "off"' }
+  if (verb === 'auto' || verb === 'force') {
+    const parsed = commandOnOff(args, verb)
+    if (parsed.ok === false) return parsed
+    return { ok: true, action: { kind: verb, enabled: parsed.value } }
   }
-  if (verb === 'force' || verb === 'auto-all' || verb === 'autoall' || verb === 'everything' || verb === '!') {
-    const arg = (rest[0] ?? '').toLowerCase()
-    if (arg === 'on' || arg === 'enable' || arg === 'true' || arg === '1') {
-      return { ok: true, action: { kind: 'force', enabled: true } }
-    }
-    if (arg === 'off' || arg === 'disable' || arg === 'false' || arg === '0') {
-      return { ok: true, action: { kind: 'force', enabled: false } }
-    }
-    return { ok: false, error: 'force needs "on" or "off"' }
-  }
-  if (verb === 'mode' || verb === 'set-mode' || verb === 'activate') {
-    const raw = (rest[0] ?? '').trim().toLowerCase()
+  if (verb === 'mode') {
+    if (args.length !== 1) return commandError('mode needs exactly one mode name or off')
+    const raw = args[0].toLowerCase()
     if (['off', 'none', 'no', 'без', 'нет'].includes(raw)) {
       return { ok: true, action: { kind: 'mode', mode: null } }
     }
     const mode = normalizeMode(raw)
-    if (mode === undefined) return { ok: false, error: `mode must be one of ${MODES.join(', ')} or off` }
+    if (mode === undefined) return commandError(`mode must be one of ${COMMAND_MODES.join(', ')} or off`)
     return { ok: true, action: { kind: 'mode', mode } }
   }
-  if (verb === 'translate' || verb === 'translation') {
+  if (verb === 'translate') {
     const recraft = /(?:^|\s)--recraft(?:\s|$)/i.test(text)
     const label = tail.replace(/(?:^|\s)--recraft(?:\s|$)/i, ' ').replace(/\s+/g, ' ').trim().slice(0, 150)
-    if (label === '') return { ok: false, error: 'translate needs a target language' }
+    if (label === '') return commandError('translate needs a target language')
     if (/^(ru|russian|русский|рус)$/i.test(label)) {
-      return { ok: false, error: 'Russian is the source language; recrafting Russian is forbidden' }
+      return commandError('Russian is the source language; recrafting Russian is forbidden')
     }
     return { ok: true, action: { kind: 'translate', label, recraft } }
   }
-  if (verb === 'add' || verb === 'task' || verb === 'new') {
+  if (verb === 'add') {
     const title = cleanTitle(tail)
-    if (title === '') return { ok: false, error: 'task title is empty' }
+    if (title === '') return commandError('task title is empty')
     return { ok: true, action: { kind: 'add', title } }
   }
-  if (verb === 'start' || verb === 'run') {
-    const id = rest[0] ?? null
-    if (id !== null && !/^[A-Za-z0-9_-]+$/.test(id)) return { ok: false, error: 'invalid task id' }
+  if (verb === 'start') {
+    if (args.length > 1) return commandError('start accepts at most one task id')
+    const id = args[0] ?? null
+    if (id !== null && !COMMAND_TASK_ID.test(id)) return commandError('invalid task id')
     return { ok: true, action: { kind: 'start', id } }
   }
-  if (verb === 'status' || verb === 'update' || verb === 'set-status') {
-    const id = rest[0]
-    const status = normalizeStatus(rest[1])
-    if (id === undefined) return { ok: false, error: 'status needs a task id and a status' }
-    if (status === undefined) return { ok: false, error: `status must be one of ${STATUSES.join(', ')}` }
+  if (verb === 'status') {
+    if (args.length !== 2) return commandError('status needs a task id and a status')
+    const [id, rawStatus] = args
+    if (!COMMAND_TASK_ID.test(id)) return commandError('invalid task id')
+    if (rawStatus.toLowerCase() === 'active') {
+      return commandError('active is reserved for /aipilot start; use queued, blocked, or done')
+    }
+    const status = normalizeStatus(rawStatus)
+    if (status === undefined || status === 'active') {
+      return commandError('status must be one of queued, blocked, done')
+    }
     return { ok: true, action: { kind: 'status', id, status } }
   }
-  if (verb === 'remove' || verb === 'delete' || verb === 'rm') {
-    const id = rest[0]
-    if (id === undefined) return { ok: false, error: 'remove needs a task id' }
-    return { ok: true, action: { kind: 'remove', id } }
+  if (verb === 'remove') {
+    const parsed = commandTaskId(args, 'remove')
+    if (parsed.ok === false) return parsed
+    return { ok: true, action: { kind: 'remove', id: parsed.id } }
   }
-  if (verb === 'execute' || verb === 'approve-plan' || verb === 'go') {
-    return { ok: true, action: { kind: 'execute' } }
+  if (verb === 'execute' || verb === 'revise' || verb === 'clear' || verb === 'reset' || verb === 'list') {
+    const extra = noCommandArgs(args, verb)
+    if (extra !== undefined) return extra
+    return { ok: true, action: { kind: verb } }
   }
-  if (verb === 'revise' || verb === 'replan' || verb === 'rework') {
-    return { ok: true, action: { kind: 'revise' } }
-  }
-  if (verb === 'clear' || verb === 'clear-done') {
-    return { ok: true, action: { kind: 'clear' } }
-  }
-  if (verb === 'reset') {
-    return { ok: true, action: { kind: 'reset' } }
-  }
-  if (verb === 'depth' || verb === 'scale') {
-    const raw = (rest[0] ?? '').trim().toLowerCase()
+  if (verb === 'depth') {
+    if (args.length > 1) return commandError('depth accepts at most one level or auto')
+    const raw = (args[0] ?? '').trim().toLowerCase()
     if (raw === 'auto' || raw === '') {
       return { ok: true, action: { kind: 'depth', level: null, reason: 'user reset to auto' } }
     }
-    if (!isDepthLevel(raw)) return { ok: false, error: `depth must be one of ${DEPTH_LEVELS.join(', ')} or auto` }
+    if (!isDepthLevel(raw)) return commandError(`depth must be one of ${DEPTH_LEVELS.join(', ')} or auto`)
     return { ok: true, action: { kind: 'depth', level: raw, reason: 'user override' } }
   }
-  if (verb === 'list' || verb === 'state') {
-    return { ok: true, action: { kind: 'list' } }
-  }
-  return { ok: false, error: `unknown AI Pilot action "${verbRaw}"` }
+  return commandError(`unknown AI Pilot action "${verbRaw}"`)
 }
 
 /**
@@ -3380,6 +3561,7 @@ function viewOf(state) {
         gateTitle: task.gateTitle ?? '',
         gateState: task.gateState ?? '',
         gateAt: task.gateAt ?? null,
+        blueprint: task.blueprint ?? null,
         startedAt: task.startedAt ?? null,
         finishedAt: task.finishedAt ?? null,
         lastTurn: task.lastTurn ?? null,
@@ -4053,6 +4235,13 @@ export function promptText(state, context = {}) {
     `Output language for this stage: ${languageName(language)}.`,
     stageGuidance,
     ...(gateSection.length === 0 ? [] : ['', ...gateSection]),
+    ...(task === undefined ? [] : [
+      '',
+      '### Corrections',
+      'A user chat message sent while this task is active is a correction to this task, not a new task. '
+        + 'The plugin records it in the task memory and appends an instruction to the message. '
+        + 'Apply the correction, keep confirmed steps, re-plan only when the scope changes, and ask with `ask_user_question` when it is ambiguous.',
+    ]),
     ...approval,
     ...(memoryText === '' ? [] : ['', '### Compressed task memory', memoryText]),
     ...(recalledText === '' ? [] : ['', '### Recalled project memory', recalledText]),
@@ -4068,6 +4257,7 @@ export function promptText(state, context = {}) {
     'Keep the board current with the `aipilot` tool (status updates, new tasks). '
       + 'Tasks are normally created automatically from user chat messages. '
       + 'Before execution, create a plan and save it with the `aipilot` tool action "plan". '
+      + 'Decompose every plan into three levels: stage → step → checks/files; nested bullets are details, not gates. '
       + 'At intake choose the lightest sufficient depth (quick/standard/deep/epic); for multi-stage work call "assess" '
       + 'with dynamic stages, and use "depth" only for a user override. Do not inflate small tasks. '
       + 'In agent mode the plan and every plan step require the user\'s interactive confirmation '
@@ -4108,7 +4298,7 @@ export function phasePrompt(state, task) {
             + 'Save the plan with the `aipilot` tool action "plan" and confirm it with "review" before changes. '
             + 'After confirmation, create a deterministic runbook with `run.plan` and execute one step at a time with `run.next`/`run.complete`.'
           : 'Agent mode: decompose the task into numbered executable steps and save the plan with the `aipilot` tool action "plan". '
-            + 'Each top-level numbered line is one gate step; nested bullets are details. Then call "review" with approved:true to open the interactive plan card. '
+            + 'Keep three levels: stage → step → checks/files; nested bullets are details. Each top-level numbered line is one gate step; nested bullets are details. Then call "review" with approved:true to open the interactive plan card. '
             + 'Before each step print the step plan in the chat as Markdown, then call "step" with a detailed step plan, criteria, and questions; edit files only after the user confirms. ')
         + ' Auto mode keeps the plan card interactive and skips only step cards without questions; "!" force mode skips every card. '
         + 'With auto or force armed the cards are skipped as described, but the chat step, progress, and checks are not.'
@@ -4125,8 +4315,78 @@ export function phasePrompt(state, task) {
   ].filter(text => text !== '').join('\n')
 }
 
-function taskKickoffPrompt(task, language = 'ru') {
+/**
+ * Instruction appended to a user chat message that arrives while a task runs.
+ * The message itself stays the user's; this text makes the task context
+ * explicit so the model treats it as a correction, not a new task.
+ */
+export function aipilotSteerPrompt(task, language = 'ru') {
+  const id = String(task?.id ?? '')
   if (language === 'ru') {
+    return [
+      `AI Pilot: корректировка активной задачи ${id}.`,
+      'Предыдущее сообщение пользователя — поправка к активной задаче, а не новая задача. Учти её и выполни, не начиная задачу заново.',
+      'Сохрани подтверждённый план и уже выполненные шаги; меняй или добавляй шаги только в необходимом объёме.',
+      'Если поправка меняет объём или критерии, обнови план действием `aipilot` "plan" только когда без этого нельзя продолжить; потребуется повторное подтверждение.',
+      'Если формулировка неоднозначна или нужен выбор, задай вопрос через ask_user_question и дождись ответа.',
+    ].join('\n')
+  }
+  return [
+    `AI Pilot: correction to active task ${id}.`,
+    'The previous user message is a correction to the active task, not a new task. Apply it and continue without restarting the task.',
+    'Keep the approved plan and completed steps; change or add steps only as far as necessary.',
+    'If the correction changes scope or criteria, update the plan with the `aipilot` action "plan" only when you cannot continue without it; the user will re-confirm.',
+    'If the wording is ambiguous or a choice is needed, ask with ask_user_question and wait for the answer.',
+  ].join('\n')
+}
+
+/** Append the correction instruction while preserving ids, sources, and attachments. */
+export function wrapCorrectionMessage(message, task, language = 'ru') {
+  const content = Array.isArray(message?.content) ? message.content : []
+  return {
+    ...message,
+    content: [...content, { type: 'text', text: aipilotSteerPrompt(task, language) }],
+  }
+}
+
+/** Follow-up used by the card's Continue button after a stop, error, or unfinished turn. */
+export function aipilotResumePrompt(task, language = 'ru', lastError = '') {
+  const id = String(task?.id ?? '')
+  const reason = String(lastError ?? '').trim()
+  if (language === 'ru') {
+    return [
+      `AI Pilot: продолжение задачи ${id}.`,
+      `Предыдущее выполнение остановилось${reason === '' ? '' : `: ${reason}`}. Продолжи с места остановки, не начинай задачу заново.`,
+      'Сверься с сохранённым планом и последним подтверждённым шагом, исправь причину остановки и продолжи выполнение.',
+      'Если для продолжения нужен выбор или недостающие данные, задай вопрос через ask_user_question и дождись ответа.',
+      'Сохрани итог действием `aipilot` "result", когда задача действительно завершена.',
+    ].join('\n')
+  }
+  return [
+    `AI Pilot: continue task ${id}.`,
+    `The previous run stopped${reason === '' ? '' : `: ${reason}`}. Continue from where it stopped; do not restart the task.`,
+    'Re-read the saved plan and the last confirmed step, fix the cause of the stop, and continue.',
+    'If continuing needs a choice or missing data, ask with ask_user_question and wait for the answer.',
+    'Save the final result with the `aipilot` action "result" only when the task is actually complete.',
+  ].join('\n')
+}
+
+
+function appendTaskCorrection(db, sessionId, taskId, text) {
+  const value = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (value === '') return
+  const current = getTaskMemory(db, sessionId, taskId).memory
+  const line = `- ${nowIso()}: ${value.slice(0, 2000)}`
+  const header = '## Поправки пользователя'
+  const memory = current.trim() === ''
+    ? `${header}\n${line}`
+    : current.includes(header)
+      ? `${current}\n${line}`
+      : `${current}\n\n${header}\n${line}`
+  saveTaskMemory(db, sessionId, taskId, { memory: memory.slice(0, 500000) })
+}
+
+function taskKickoffPrompt(task, language = 'ru') {  if (language === 'ru') {
     return [
       `Выполни задачу AI Pilot ${task.id}: ${task.title}.`,
       'Следуй текущим инструкциям стадии AI Pilot. Задай до трёх вопросов через ask_user_question, только если ответ меняет результат.',
@@ -5077,6 +5337,7 @@ function handleAipilotApi(db, req, res, options = {}) {
       || action === 'web.twoFactor.enable'
       || action === 'web.twoFactor.disable'
       || action === 'notes.save'
+      || action === 'whale.save'
       || action === 'project.save'
       || action === 'project.init'
     )) {
@@ -5133,6 +5394,7 @@ function handleAipilotApi(db, req, res, options = {}) {
           gitSync: getGitSyncConfig(db),
           language: getLanguageSettings(db),
           notes: getNotesSettings(db),
+          whale: getWhaleSettings(db),
           server: getServerConfig(db),
           ...(webClient ? {} : { web: await webConfigView(db) }),
           tokenStats: tokenStats(db),
@@ -5158,29 +5420,29 @@ function handleAipilotApi(db, req, res, options = {}) {
         if (input.sessionHours !== undefined) next.sessionHours = input.sessionHours
         if (typeof input.password === 'string' && input.password !== '') next.password = input.password
         const view = await manager.save(next)
-        sendJson(res, 200, { ok: true, web: view })
+        sendJson(res, 200, { ok: true, web: decorateWebView(db, view) })
         return
       }
       if (action === 'web.setEnabled') {
         if (typeof input.enabled !== 'boolean') throw new Error('enabled is required')
         const manager = requireWebServerManager()
         const next = await manager.setEnabled(input.enabled)
-        sendJson(res, 200, { ok: true, web: next })
+        sendJson(res, 200, { ok: true, web: decorateWebView(db, next) })
         return
       }
       if (action === 'web.twoFactor.setup') {
         const manager = requireWebServerManager()
         const current = getWebServerConfig(db)
-        const secret = generateTotpSecret()
+        // Keep the pending secret idempotent: reopening the window must show
+        // the same QR the user may already have scanned. A new secret is only
+        // generated on the first setup or an explicit reset.
+        const existing = String(current.twoFactorPendingSecret ?? '')
+        const secret = input.reset === true || existing === '' ? generateTotpSecret() : existing
+        const view = await manager.save(beginTwoFactorSetup(current, secret))
         const otpauth = otpauthUri(secret, current.username, 'AI Pilot')
-        const view = await manager.save({
-          ...current,
-          twoFactorEnabled: false,
-          twoFactorSecret: secret,
-        })
         sendJson(res, 200, {
           ok: true,
-          web: view,
+          web: decorateWebView(db, view),
           secret,
           otpauth,
           qrSvg: qrSvg(otpauth),
@@ -5189,20 +5451,15 @@ function handleAipilotApi(db, req, res, options = {}) {
       }
       if (action === 'web.twoFactor.enable') {
         const manager = requireWebServerManager()
-        const current = getWebServerConfig(db)
-        if (current.twoFactorSecret === '') throw new Error('сначала сгенерируйте секрет 2FA')
-        if (!verifyTotp(current.twoFactorSecret, String(input.code ?? ''))) {
-          throw new Error('неверный или просроченный код 2FA')
-        }
-        const view = await manager.save({ ...current, twoFactorEnabled: true })
-        sendJson(res, 200, { ok: true, web: view })
+        const next = confirmTwoFactorSetup(getWebServerConfig(db), String(input.code ?? ''))
+        const view = await manager.save(next)
+        sendJson(res, 200, { ok: true, web: decorateWebView(db, view) })
         return
       }
       if (action === 'web.twoFactor.disable') {
         const manager = requireWebServerManager()
-        const current = getWebServerConfig(db)
-        const view = await manager.save({ ...current, twoFactorEnabled: false, twoFactorSecret: '' })
-        sendJson(res, 200, { ok: true, web: view })
+        const view = await manager.save(disableTwoFactor(getWebServerConfig(db)))
+        sendJson(res, 200, { ok: true, web: decorateWebView(db, view) })
         return
       }
       if (action === 'update.check') {
@@ -5225,6 +5482,14 @@ function handleAipilotApi(db, req, res, options = {}) {
       }
       if (action === 'notes.save') {
         sendJson(res, 200, { ok: true, notes: setNotesSettings(db, input) })
+        return
+      }
+      if (action === 'whale.get') {
+        sendJson(res, 200, { ok: true, whale: getWhaleSettings(db) })
+        return
+      }
+      if (action === 'whale.save') {
+        sendJson(res, 200, { ok: true, whale: setWhaleSettings(db, input) })
         return
       }
       if (action === 'server.get') {
@@ -5274,9 +5539,12 @@ function handleAipilotApi(db, req, res, options = {}) {
         return
       }
       if (action === 'history.list') {
+        const page = historyRows(db, Number(input.limit) || 50, Number(input.offset) || 0)
         sendJson(res, 200, {
           ok: true,
-          items: historyRows(db, Number(input.limit) || 100),
+          items: page.items,
+          total: page.total,
+          hasMore: page.hasMore,
           deviceId: getServerConfig(db).deviceId,
         })
         return
@@ -5376,6 +5644,11 @@ function handleAipilotApi(db, req, res, options = {}) {
         sendJson(res, 200, { ok: true, ...getTaskMemory(db, sessionId, taskId) })
         return
       }
+      if (action === 'task.documents.get') {
+        if (sessionId === '' || taskId === '') throw new Error('sessionId and taskId are required')
+        sendJson(res, 200, { ok: true, documents: taskDocuments(db, sessionId, taskId) })
+        return
+      }
       if (action === 'task.memory.save') {
         if (sessionId === '' || taskId === '') throw new Error('sessionId and taskId are required')
         saveTaskMemory(db, sessionId, taskId, { plan: input.plan, memory: input.memory })
@@ -5470,6 +5743,28 @@ function handleAipilotApi(db, req, res, options = {}) {
         })
         return
       }
+      if (action === 'task.resume') {
+        if (sessionId === '' || taskId === '') throw new Error('sessionId and taskId are required')
+        const session = typeof options.sessions?.get === 'function' ? options.sessions.get(sessionId) : undefined
+        if (session === undefined) throw new Error('the session is not live; open it again to resume the task')
+        if (options.handle === undefined) throw new Error('AI Pilot is not ready')
+        const state = options.handle.stateOf(session)
+        if (state.activeTaskId !== taskId) throw new Error('the task is not active')
+        const task = state.tasks.find(item => item.id === taskId)
+        if (task === undefined || task.status !== 'active') throw new Error('the task is not active')
+        const agent = options.agents?.get?.(sessionId)
+        if (agent === undefined) throw new Error('the session agent is not live')
+        if (agent.status === 'running') throw new Error('the task is already running; stop it or wait for the turn to finish')
+        const language = resolveLanguage(getLanguageSettings(db), task.title)
+        agent.followup({
+          id: randomUUID(),
+          role: 'user',
+          content: [{ type: 'text', text: aipilotResumePrompt(task, language, task.lastError) }],
+          source: { kind: 'aipilot-phase' },
+        })
+        sendJson(res, 200, { ok: true, resumed: true, taskId })
+        return
+      }
       if (action === 'task.result.get') {
         sendJson(res, 200, {
           ok: true,
@@ -5518,12 +5813,12 @@ export async function apply(ctx) {
   ])
   const db = openDatabase()
   const sessions = ctx.get('sessions')
+  const agents = ctx.get('agents')
   seedDatabase(db, prompts)
   upgradeLanguagePrompts(db, prompts)
   ensurePromptRevisions(db)
   upgradeLayoutPrompt(db, prompts)
-  seedWorkflowSteps(db, prompts)
-  upgradeWorkflowSteps(db, prompts)
+  ensureWorkflowSteps(db, prompts)
   upgradeShippedPrompts(db, prompts)
   ensurePromptTexts(db, prompts)
   ctx.effect(() => () => db.close(), 'aipilot: database')
@@ -5559,6 +5854,34 @@ export async function apply(ctx) {
       })
     } catch (error) {
       ctx.logger.warn('AI Pilot: failed to steer phase: %o', error)
+    }
+  })
+
+  // A user message that arrives while a task is active is a correction, not a
+  // new task. Record it in the task memory and append the correction contract
+  // so the model keeps the approved plan instead of restarting the work.
+  const correctionMessages = new Set()
+  ctx.on('agent/inbox/inserted', (payload) => {
+    try {
+      const agent = payload?.agent
+      const message = payload?.message
+      if (agent === undefined || message === undefined) return
+      if (message.source?.kind !== 'user') return
+      if (correctionMessages.has(message.id)) return
+      const state = handle.stateOf(agent.session)
+      if (!state.active || state.activeTaskId === null) return
+      const task = taskById(state, state.activeTaskId)
+      if (task === undefined || task.stage === 'done') return
+      correctionMessages.add(message.id)
+      if (correctionMessages.size > 500) correctionMessages.delete(correctionMessages.values().next().value)
+      const text = messageText(message)
+      if (text !== '') appendTaskCorrection(db, agent.session.id, task.id, text)
+      const language = resolveLanguage(getLanguageSettings(db), task.title)
+      if (agent.inbox.replace(message.id, wrapCorrectionMessage(message, task, language))) {
+        ctx.logger.info('AI Pilot: registered correction for %s', task.id)
+      }
+    } catch (error) {
+      ctx.logger.warn('AI Pilot: failed to register a chat correction: %o', error)
     }
   })
 
@@ -6307,7 +6630,7 @@ export async function apply(ctx) {
       name: 'aipilot',
       description: 'Control the task AI Pilot: modes, tasks, and the active task',
       input: {
-        hint: '[mode <architecture|plan|review|layout|agent|off> | add <title> | start [id] | execute | revise | status <id> <status> | remove <id> | auto on|off | force on|off | clear | reset | off]',
+        hint: `[mode <${COMMAND_MODES.join('|')}|off> | add <title> | start [id] | execute | revise | status <id> queued|blocked|done | remove <id> | auto on|off | force on|off | depth <${DEPTH_LEVELS.join('|')}|auto> | translate <lang> [--recraft] | clear | reset | off | list]`,
       },      handler: ({ agent, rawInput }) => {
         const parsed = parseCommand(rawInput)
         if (!parsed.ok) return { kind: 'error', text: parsed.error }
@@ -6317,7 +6640,7 @@ export async function apply(ctx) {
         if (action.kind === 'start') {
           const task = resolveTask(before, action.id)
           if (task === undefined) {
-            return { kind: 'error', text: 'No task to start. Add one first: /AI Pilot add <title>' }
+            return { kind: 'error', text: 'No task to start. Add one first: /aipilot add <title>' }
           }
           if (task.status === 'active') {
             return { kind: 'error', text: `Task ${task.id} is already active; send a message to continue it.` }
@@ -6440,7 +6763,7 @@ export async function apply(ctx) {
           res.end()
           return
         }
-        handleAipilotApi(db, req, res, { sessions, prompts, handle })
+        handleAipilotApi(db, req, res, { sessions, prompts, handle, agents })
       },
     }), 'aipilot: settings API')
     webCtx.effect(() => webCtx.webServer.register({
