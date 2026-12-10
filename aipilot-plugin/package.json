@@ -1,6 +1,6 @@
 {
   "name": "@local/aipilot",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -14,7 +14,8 @@
   },
   "scripts": {
     "check": "node --check client.js && node --check index.js && node --check project-memory.js && node --check project-library.js && node --check runbook.js && node --check depth.js && node --check web-server.js && node --check server.js",
-    "test": "node scripts/test-orchestrator.mjs && node scripts/test-web-server.mjs"
+    "test": "node scripts/test-orchestrator.mjs && node scripts/test-web-server.mjs && node scripts/check-markdown.mjs",
+    "check:md": "node scripts/check-markdown.mjs"
   },
   "description": "AI Pilot task modes for the DeepSeek Harness chat: language contract, instruction history, project semantic memory, shared history server, login-protected mobile web access, plan-review-execute pipeline, and final-result validation.",
   "type": "module",

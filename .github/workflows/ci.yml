@@ -41,3 +41,6 @@ jobs:
 
       - name: Web access tests
         run: node scripts/test-web-server.mjs
+
+      - name: Markdown audit
+        run: node scripts/check-markdown.mjs

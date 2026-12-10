@@ -383,7 +383,7 @@ function injectHtml(html) {
   return `${marker}${link}${html}`
 }
 
-function lanUrls(config) {
+export function webAccessUrls(config) {
   const urls = new Set()
   if (config.access === 'local') {
     urls.add(`http://127.0.0.1:${config.port}/`)
@@ -444,7 +444,7 @@ export function createWebServer({ readConfig, writeConfig, targetOrigin, bootstr
       running,
       startedAt,
       error: lastError,
-      urls: lanUrls(config),
+      urls: webAccessUrls(config),
       targetOrigin: typeof targetOrigin === 'function' ? targetOrigin() : String(targetOrigin ?? ''),
     }
   }

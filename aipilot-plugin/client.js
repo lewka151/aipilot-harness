@@ -3326,6 +3326,7 @@ window.__ModuleLoader__.load({
             }))))
 
       const webInfo = config?.web ?? null
+      const webUrls = Array.isArray(webInfo?.urls) ? webInfo.urls : []
       const webSection = config === null || window.__AIPILOT_WEB__ === true ? null : h('section', { key: 'web', className: 'dsh-aipilot-section' },
         sectionHead(t('settings.web'), t('settings.web.hint')),
         h('div', {
@@ -3336,9 +3337,9 @@ window.__ModuleLoader__.load({
           webInfo?.hasPassword === false ? h('span', null, t('web.needPassword')) : null,
           webInfo?.error === undefined || webInfo.error === '' ? null : h('span', { className: 'dsh-aipilot-error' }, webInfo.error)),
         h('div', { className: 'dsh-aipilot-web-url' },
-          webInfo?.urls?.[0] === undefined
+          webUrls.length === 0
             ? h('span', { className: 'dsh-aipilot-label' }, t('web.noUrl'))
-            : h('code', { title: webInfo.urls[0] }, webInfo.urls[0])),
+            : webUrls.map(url => h('a', { key: url, href: url, target: '_blank', rel: 'noreferrer' }, url))),
         h('div', { className: 'dsh-aipilot-row-actions' },
           smallBtn('web-open', t('settings.web.open'), () => window.dispatchEvent(new CustomEvent('aipilot:web-open')))))
 

@@ -3,6 +3,27 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.11.1
+
+- **Web status display:** settings now probe `127.0.0.1:<port>/__aipilot/health`
+  when the manager reports stopped, show `Запущен`, list every access URL, and
+  mark an orphan listener with a restart hint. Stopped servers still show their
+  configured URL.
+- **Always-Russian contract:** every prompt carries an unconditional Russian
+  output block covering answers, plans, step headings, criteria, questions,
+  summaries and user-facing Markdown artifacts; it overrides language settings
+  and English templates. Code, paths and commands stay unchanged.
+- **Markdown audit:** added `scripts/check-markdown.mjs` and fixed all repository
+  Markdown counters/links; 51 orchestrator and 41 web-server tests.
+
+## 1.11.0
+
+- **Notes base:** AI Pilot can use a NoteDiscovery vault folder as its durable
+  notes root through the `notediscovery` MCP server (`notes.server` /
+  `notes.root`, default `ai pilot`). The prompt names the folder and write rules;
+  the vault root is never changed.
+- 51 orchestrator and 41 web-server tests.
+
 ## 1.10.3
 
 - **Web-only lockdown:** the web origin is marked with

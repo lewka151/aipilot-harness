@@ -7,6 +7,7 @@ import {
   normalizeWebConfig,
   verifySessionCookie,
   verifyWebPassword,
+  webAccessUrls,
 } from '../web-server.js'
 
 let passed = 0
@@ -111,6 +112,8 @@ const defaults = normalizeWebConfig({})
 ok('default web server is disabled', defaults.enabled === false)
 ok('default access is local', defaults.access === 'local')
 ok('default port is 3331', defaults.port === 3331)
+ok('local URLs include loopback', webAccessUrls(defaults).includes('http://127.0.0.1:3331/'))
+ok('LAN URLs include loopback and a LAN address', webAccessUrls({ ...defaults, access: 'lan', port: 4567 }).length >= 2)
 
 await assert.rejects(() => manager.setEnabled(true), /password/)
 ok('enabling without a password is rejected', true)
