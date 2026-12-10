@@ -65,6 +65,18 @@ import {
   verifyTotp,
   webAccessUrls,
 } from './web-server.js'
+import qrcode from './vendor/qrcode.mjs'
+import { stringToBytes } from './vendor/qrcode_UTF8.mjs'
+
+qrcode.stringToBytes = stringToBytes
+
+/** Render an SVG QR code for a short UTF-8 string (otpauth URI). */
+export function qrSvg(text, cellSize = 5, margin = 4) {
+  const code = qrcode(0, 'M')
+  code.addData(String(text), 'Byte')
+  code.make()
+  return code.createSvgTag({ cellSize, margin })
+}
 
 const MODES = ['architecture', 'plan', 'review', 'layout', 'agent', 'project', 'translation']
 const STATUSES = ['queued', 'active', 'blocked', 'done']
@@ -959,20 +971,21 @@ async function probeWebServer(port) {
 
 async function webConfigView(db) {
   const stored = getWebServerConfig(db)
-  let view = webServerManager !== null
+  const view = webServerManager !== null
     ? webServerManager.config()
     : publicWebConfig(stored, {
         running: false,
         error: webServerOrigin === '' ? 'webServer service is not ready' : '',
         urls: webAccessUrls(stored),
       })
-  if (view.running === true) return view
+  // The manager can be stale after a manual start or a DSH restart: always
+  // ask the local listener, and let a healthy listener win over "stopped".
   if (!(await probeWebServer(stored.port))) return view
   return {
     ...view,
     running: true,
     urls: webAccessUrls(stored),
-    error: view.error === ''
+    error: view.error === '' && view.running !== true
       ? 'обнаружен внешний listener AI Pilot; перезапустите DSH, чтобы управлять им'
       : view.error,
   }
@@ -3937,6 +3950,7 @@ export function promptText(state, context = {}) {
   const depthText = context.depthText ?? ''
   const instructionRef = context.instructionRef
   const language = String(context.language ?? 'ru').replace(/\s+/g, ' ').trim().slice(0, 150) || 'ru'
+  const requiredLanguage = language === 'ru' ? 'русском' : language === 'en' ? 'английском' : language
   const refLine = instructionRef?.promptId === null || instructionRef?.promptId === undefined
     ? ''
     : `Instruction ref: cell ${instructionRef.promptId}, revision ${instructionRef.revisionId}. Cite this ref instead of copying the instruction history.`
@@ -4057,6 +4071,7 @@ export function promptText(state, context = {}) {
     '',
     '### FINAL OUTPUT LANGUAGE',
     `Write the final user-facing answer, plan, criteria, questions, and summary in ${languageName(language)}. This is the last and strongest language requirement.`,
+    `(Отвечай мне только на "${requiredLanguage}" языке и никогда не игнорируй эту установку.)`,
   ]
   let text = parts.filter(item => typeof item === 'string' && item !== '').join('\n')
   const budget = Math.max(1000, Number(context.tokenBudget) || 6000) * 4
@@ -4105,6 +4120,7 @@ function taskKickoffPrompt(task, language = 'ru') {
       'Следуй текущим инструкциям стадии AI Pilot. Задай до трёх вопросов через ask_user_question, только если ответ меняет результат.',
       'Подготовь нужные входы, затем сохрани конкретный план действием `aipilot` "plan".',
       'В режиме агента карточка плана — точка подтверждения пользователя даже при авто-режиме; force-режим её пропускает, но каждый шаг всё равно печатается в чате перед вызовом инструмента.',
+      '(Отвечай мне только на "русском" языке и никогда не игнорируй эту установку.)',
     ].join('\n')
   }
   return [
@@ -5142,6 +5158,7 @@ function handleAipilotApi(db, req, res, options = {}) {
         const manager = requireWebServerManager()
         const current = getWebServerConfig(db)
         const secret = generateTotpSecret()
+        const otpauth = otpauthUri(secret, current.username, 'AI Pilot')
         const view = await manager.save({
           ...current,
           twoFactorEnabled: false,
@@ -5151,7 +5168,8 @@ function handleAipilotApi(db, req, res, options = {}) {
           ok: true,
           web: view,
           secret,
-          otpauth: otpauthUri(secret, current.username, 'AI Pilot'),
+          otpauth,
+          qrSvg: qrSvg(otpauth),
         })
         return
       }

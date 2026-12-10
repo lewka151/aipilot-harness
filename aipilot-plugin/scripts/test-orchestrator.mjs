@@ -24,6 +24,7 @@ import {
   reduce,
   autoApproves,
   planAutoApproves,
+  qrSvg,
   scheduleStageFollowup,  titleTaskSession,
   syncTaskToGit,
   saveTaskArtifact,
@@ -1610,6 +1611,8 @@ Turn the request and findings into an executable plan.
     assert.match(index, /OUTPUT LANGUAGE \(MANDATORY\)/)
     assert.match(index, /Selected response language/)
     assert.match(index, /FINAL OUTPUT LANGUAGE/)
+    assert.match(index, /Отвечай мне только на/)
+    assert.match(index, /никогда не игнорируй эту установку/)
     assert.match(index, /mode === 'custom'/)
     assert.match(index, /Output language for this section/)
     assert.match(index, /Output language for workflow steps/)
@@ -1675,7 +1678,7 @@ Turn the request and findings into an executable plan.
   await test('locale source, custom language and translation UI are wired', () => {
     const ru = JSON.parse(readFileSync(new URL('../locale/ui.ru.json', import.meta.url), 'utf8'))
     const en = JSON.parse(readFileSync(new URL('../locale/ui.en.json', import.meta.url), 'utf8'))
-    assert.equal(Object.keys(ru).length, 380)
+    assert.equal(Object.keys(ru).length, 381)
     assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort())
     const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     assert.match(client, /maxLength: 150/)
@@ -1708,6 +1711,10 @@ Turn the request and findings into an executable plan.
     const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
     assert.match(client, /requestApi\('web\.twoFactor\.setup'/)
     assert.match(client, /web\.2fa\.setup/)
+    const qr = qrSvg('otpauth://totp/AI%20Pilot%3Aadmin?secret=JBSWY3DPEHPK3PXP&issuer=AI+Pilot&algorithm=SHA1&digits=6&period=30')
+    assert.match(qr, /^<svg /)
+    assert.match(qr, /<path /)
+    assert.ok(qr.length > 2000)
   })
 
   console.log(`\n${passed} tests passed`)

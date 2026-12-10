@@ -378,5 +378,6 @@
   "web.2fa.secret": "Secret (enter manually)",
   "web.2fa.uri": "otpauth:// URI",
   "web.2fa.code": "App code",
-  "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code."
+  "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code.",
+  "web.2fa.qr": "QR code for setup"
 }

@@ -3,6 +3,16 @@
 All notable changes are recorded here. Versions follow semantic versioning and
 are tagged `vMAJOR.MINOR.PATCH`.
 
+## 1.13.1
+
+- **2FA QR:** the setup response now renders the `otpauth://` URI as a scannable
+  QR code (vendored MIT `qrcode-generator`); the manual secret remains as a
+  fallback. No external QR service is called.
+- **Live server status:** `webConfigView` always probes the configured local
+  health endpoint, so an already running listener wins over a stale stopped
+  manager state; the settings section gets a Refresh action.
+- Tests: 54 orchestrator and 51 web-server.
+
 ## 1.13.0
 
 - **Russian agent/planning prompts:** the shipped base, agent, planning,

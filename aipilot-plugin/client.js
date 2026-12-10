@@ -36,6 +36,7 @@ window.__ModuleLoader__.load({
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
+    // Generated from locale/ui.en.json and locale/ui.ru.json; run npm run sync:locales.
     const en = {
   "mode.architecture": "Architecture",
   "mode.plan": "Plan",
@@ -416,7 +417,8 @@ window.__ModuleLoader__.load({
   "web.2fa.secret": "Secret (enter manually)",
   "web.2fa.uri": "otpauth:// URI",
   "web.2fa.code": "App code",
-  "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code."
+  "web.2fa.setupHint": "Scan the QR in your app or enter the secret manually, then confirm the 6-digit code.",
+  "web.2fa.qr": "QR code for setup"
 }
     const ru = {
   "mode.architecture": "Архитектура",
@@ -798,7 +800,8 @@ window.__ModuleLoader__.load({
   "web.2fa.secret": "Секрет (введите вручную)",
   "web.2fa.uri": "Ссылка otpauth://",
   "web.2fa.code": "Код из приложения",
-  "web.2fa.setupHint": "Отсканируйте QR в приложении или введите секрет вручную, затем подтвердите 6-значный код."
+  "web.2fa.setupHint": "Отсканируйте QR в приложении или введите секрет вручную, затем подтвердите 6-значный код.",
+  "web.2fa.qr": "QR-код для подключения"
 }
 
     const CSS = [
@@ -823,6 +826,8 @@ window.__ModuleLoader__.load({
       '.dsh-aipilot-web-status strong{font-size:12px}',
       '.dsh-aipilot-web-status[data-running="true"]{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1))}',
       '.dsh-aipilot-web-url{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}',
+      '.dsh-aipilot-qr-wrap{display:flex;flex-direction:column;gap:6px;margin:8px 0}',
+      '.dsh-aipilot-qr{display:block;width:180px;height:180px;image-rendering:pixelated;background:#fff;padding:8px;border-radius:8px}',
       '.dsh-aipilot-web-url a{color:var(--dsw-alias-brand-primary);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}',
       '.dsh-aipilot-web-url code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}',
       '.dsh-aipilot-web-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}',
@@ -2653,7 +2658,7 @@ window.__ModuleLoader__.load({
       const [textsDraft, setTextsDraft] = React.useState({})
       const [languageMode, setLanguageMode] = React.useState('ru')
       const [languageLabel, setLanguageLabel] = React.useState('')
-      const [twoFactorSetup, setTwoFactorSetup] = React.useState({ secret: '', uri: '', notice: null })
+      const [twoFactorSetup, setTwoFactorSetup] = React.useState({ secret: '', uri: '', qr: '', notice: null })
       const [twoFactorCode, setTwoFactorCode] = React.useState('')
       const alive = React.useRef(true)
       const busyRef = React.useRef(null)
@@ -2906,14 +2911,14 @@ window.__ModuleLoader__.load({
       const setup2fa = () => run('2fa-setup', async () => {
         const data = await requestApi('web.twoFactor.setup', {})
         if (!alive.current) return
-        setTwoFactorSetup({ secret: data.secret ?? '', uri: data.otpauth ?? '', notice: null })
+        setTwoFactorSetup({ secret: data.secret ?? '', uri: data.otpauth ?? '', qr: data.qrSvg ?? '', notice: null })
         setTwoFactorCode('')
         await reloadConfig()
       })
       const enable2fa = () => run('2fa-enable', async () => {
         await requestApi('web.twoFactor.enable', { code: twoFactorCode.trim() })
         if (!alive.current) return
-        setTwoFactorSetup({ secret: '', uri: '', notice: null })
+        setTwoFactorSetup({ secret: '', uri: '', qr: '', notice: null })
         setTwoFactorCode('')
         await reloadConfig()
         if (alive.current) setNotice(t('settings.saved'))
@@ -2921,7 +2926,7 @@ window.__ModuleLoader__.load({
       const disable2fa = () => run('2fa-disable', async () => {
         await requestApi('web.twoFactor.disable', {})
         if (!alive.current) return
-        setTwoFactorSetup({ secret: '', uri: '', notice: null })
+        setTwoFactorSetup({ secret: '', uri: '', qr: '', notice: null })
         setTwoFactorCode('')
         await reloadConfig()
         if (alive.current) setNotice(t('settings.saved'))
@@ -3456,6 +3461,7 @@ window.__ModuleLoader__.load({
             ? h('span', { className: 'dsh-aipilot-label' }, t('web.noUrl'))
             : webUrls.map(url => h('a', { key: url, href: url, target: '_blank', rel: 'noreferrer' }, url))),
         h('div', { className: 'dsh-aipilot-row-actions' },
+          smallBtn('web-refresh', t('web.refresh'), () => reloadConfig(), { disabled }),
           smallBtn('web-open', t('settings.web.open'), () => window.dispatchEvent(new CustomEvent('aipilot:web-open')))),
         h('div', { className: 'dsh-aipilot-web-url' },
           h('strong', null, t('web.2fa') + ': ' + (webInfo?.twoFactorEnabled === true ? t('web.2fa.enabled') : t('web.2fa.disabled')))),
@@ -3467,8 +3473,15 @@ window.__ModuleLoader__.load({
           h('p', { className: 'dsh-aipilot-empty' }, t('web.2fa.setupHint')),
           h('label', { className: 'dsh-aipilot-label' }, t('web.2fa.secret')),
           h('code', { className: 'dsh-aipilot-code', tabIndex: 0 }, twoFactorSetup.secret),
-          h('label', { className: 'dsh-aipilot-label' }, t('web.2fa.uri')),
-          h('a', { href: twoFactorSetup.uri, className: 'dsh-aipilot-web-url' }, twoFactorSetup.uri),
+          twoFactorSetup.qr === ''
+            ? null
+            : h('div', { className: 'dsh-aipilot-qr-wrap' },
+              h('label', { className: 'dsh-aipilot-label' }, t('web.2fa.qr')),
+              h('img', {
+                className: 'dsh-aipilot-qr',
+                alt: t('web.2fa.qr'),
+                src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(twoFactorSetup.qr)}`,
+              })),
           field('2fa-code', t('web.2fa.code'), h('input', {
             className: 'dsh-aipilot-input',
             type: 'text',

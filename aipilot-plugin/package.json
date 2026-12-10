@@ -1,6 +1,6 @@
 {
   "name": "@local/aipilot",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -47,7 +47,8 @@
     "icon.svg",
     "README.md",
     "INSTALL.md",
-    "INSTALL.en.md"
+    "INSTALL.en.md",
+    "vendor"
   ],
   "dsh": {
     "bundle": {
